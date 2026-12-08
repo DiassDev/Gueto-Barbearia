@@ -1,0 +1,140 @@
+# Plano Técnico do Backend — Gueto Barbearia
+
+> **Princípio guia:** Zero overengineering. Stack enxuta, código limpo, Spec Driven Development (SDD) e isolamento total em relação ao `frontend/`.
+
+---
+
+## 1. Stack Enxuta (só o necessário)
+
+| Camada | Escolha | Por quê |
+|---|---|---|
+| Runtime & Linguagem | **Node.js 24 + TypeScript** | Mesmo ecossistema do frontend, tipagem segura |
+| Servidor HTTP | **Express** | Simples, direto e padrão de mercado para webhooks da Stripe |
+| Pagamento | **Stripe (`stripe` SDK)** | Checkout seguro (Cartão/Pix), webhooks assinados |
+| Banco de Dados | **SQLite (SQL puro + camada `repositories/`)** | Zero instalação agora; isolando o SQL em `repositories/`, a futura migração para PostgreSQL (`pg`) não mexe nas regras de negócio |
+| Config & Segurança | **`dotenv` + `cors`** | Variáveis de ambiente seguras e liberação do frontend local |
+| Testes | **`node:test` + `node:assert` (nativos do Node 24)** | Zero dependência extra; valida os critérios de aceite de cada Spec |
+
+*Sem ORM pesado, sem framework gigante, sem framework de teste pesado.*
+
+---
+
+## 2. Fluxo Spec Driven Development (SDD) & Organização do Repo
+
+1. **Regra SDD (toda feature segue este ciclo):**
+   - **Spec primeiro** → aprova contratos (rotas, JSON, erros, critérios de aceite) em `docs/backend/specs/`.
+   - **Código** → implementa exatamente o que está na Spec.
+   - **Testes** → valida cada critério de aceite da Spec (`node:test` + SQLite `:memory:` + Stripe CLI).
+   - **PR** → abre Pull Request referenciando a Spec para merge na `main`.
+2. **Isolamento total:** todo o código novo vive em `backend/` e a documentação técnica em `docs/backend/` (sem conflito com `frontend/`).
+3. **Separação de Processo vs. Engenharia:** o guia de gestão e uso do Trello fica em [`docs/workflow/trello.md`](../workflow/trello.md), compartilhável entre backend e frontend.
+4. **Higiene antes do código:** criar um `.gitignore` na raiz protegendo `.env`, `node_modules/`, `dist/` e arquivos `*.db` / `*.sqlite`.
+5. **Fluxo de branches (colaborador direto):**
+   - Nunca commitar direto na `main`.
+   - Sempre atualizar `main` (`git pull origin main`) e abrir uma branch por entrega:
+     - `feat/backend-setup` — `.gitignore` raiz, `docs/`, estrutura inicial + Express + SQLite + `/health`
+     - `feat/payment-gateway` — Spec + Stripe Checkout + Webhook + testes
+     - `feat/coupons` — Spec + motor de cupons de influencers + testes
+     - `feat/booking-engine` — Spec + horários, disponibilidade, bloqueio de conflito + testes
+   - Ao terminar cada fase, abrir **Pull Request** para a `main`.
+
+---
+
+## 3. Estrutura de Pastas (`docs/` e `backend/`)
+
+```text
+docs/
+├── workflow/
+│   └── trello.md                 # Processo do quadro Trello (compartilhado com frontend)
+└── backend/
+    ├── backend-plan.md           # Este documento (visão geral, stack, fases e decisões)
+    └── specs/
+        ├── 01-payment-gateway.md # Spec da Gateway Stripe (contratos + critérios de aceite)
+        ├── 02-coupons.md         # Spec do Motor de Cupons
+        └── 03-booking-engine.md  # Spec do Motor de Agendamento
+
+backend/
+├── .env.example              # Modelo das variáveis (sobe pro Git sem segredos)
+├── package.json
+├── tsconfig.json
+├── src/
+│   ├── server.ts             # Sobe o Express na porta configurada
+│   ├── app.ts                # Configura middlewares (cors, raw body no webhook, json) e rotas
+│   ├── config/
+│   │   ├── env.ts            # Lê e valida variáveis do .env (PORT, STRIPE_SECRET_KEY, etc.)
+│   │   └── database.ts       # Conexão SQLite e criação inicial das tabelas
+│   ├── routes/
+│   │   ├── health.routes.ts  # GET /health
+│   │   └── payment.routes.ts # POST /payments/checkout, POST /payments/webhook, GET /payments/:id
+│   ├── controllers/          # Recebe HTTP, valida entrada básica, chama service, devolve resposta
+│   ├── services/             # Regras de negócio (StripeService, depois CouponService e BookingService)
+│   └── repositories/         # Único lugar com SQL (fácil de trocar SQLite -> PostgreSQL depois)
+└── tests/                    # Testes automatizados (node:test) espelhando os critérios das Specs
+```
+
+---
+
+## 4. Fluxo da Gateway de Pagamento (Stripe)
+
+Cobrança do **valor total na hora de agendar** (com desconto opcional de cupom aplicado no backend antes de enviar para a Stripe):
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente (Frontend)
+    participant B as Backend (Express)
+    participant DB as SQLite
+    participant S as Stripe
+
+    C->>B: POST /payments/checkout (serviço + dados + cupom opcional)
+    B->>DB: Busca preço real do serviço (+ valida cupom se houver)
+    B->>DB: Cria registro de pagamento (status: pending)
+    B->>S: Cria Checkout Session com valor final
+    S-->>B: Retorna checkoutUrl + sessionId
+    B-->>C: Devolve checkoutUrl
+    C->>S: Cliente realiza o pagamento
+    S->>B: POST /payments/webhook (evento assinado checkout.session.completed)
+    B->>B: Valida assinatura Stripe + checa idempotência
+    B->>DB: Atualiza pagamento para paid (e confirma agendamento)
+```
+
+> **Regra de ouro de segurança:** o preço do serviço **nunca** vem do frontend — o backend sempre consulta o valor oficial no banco (`services`) e calcula o desconto do cupom no servidor.
+
+---
+
+## 5. Modelagem Mínima do Banco (SQLite → PostgreSQL)
+
+Tipos SQL padrão compatíveis com PostgreSQL (`TEXT`, `INTEGER` para valores em **centavos**, evitando erros de arredondamento com float):
+
+- **`services`** — `id`, `slug`, `name`, `price_cents`, `duration_minutes`, `active`
+  - Seed inicial com os 6 serviços atuais do frontend:
+    - Cortes de Cabelo (`5000` = R\$ 50,00)
+    - Manutenção (`4000` = R\$ 40,00)
+    - Dreads (`12000` = R\$ 120,00)
+    - Locs (`10000` = R\$ 100,00)
+    - Tranças (`11000` = R\$ 110,00)
+    - Braids (`13000` = R\$ 130,00)
+- **`payments`** — `id`, `stripe_session_id`, `stripe_payment_intent_id`, `service_id`, `coupon_id` *(nullable)*, `original_amount_cents`, `discount_cents`, `final_amount_cents`, `status` (`pending` | `paid` | `failed` | `expired` | `refunded`), `customer_name`, `customer_email`, `created_at`, `updated_at`
+- *(Fases seguintes)* **`coupons`** (cupom, influencer, tipo `%` ou fixo, valor, validade, limite de usos, usos atuais) e **`bookings`** (cliente, serviço, data/hora e `payment_id`).
+
+---
+
+## 6. Estratégia de Testes (Spec-Driven Testing)
+
+Sem TDD rígido e sem acumular dívida técnica pro final: cada fase entrega seus testes antes do PR.
+
+- **Unitários (`node:test`):** regras puras (cálculo de desconto de cupom, validação de valores em centavos, conflito de horários).
+- **Integração (`node:test` + SQLite `:memory:` + Stripe mockada):** endpoints HTTP reais, assinatura inválida de webhook, idempotência (evento duplicado) e transições de status no banco.
+- **Ponta a ponta manual (Stripe CLI):** antes de abrir o PR da Fase 2, dispara eventos reais do Modo Teste via `stripe listen --forward-to`.
+
+---
+
+## 7. Checklist por Fases (SDD)
+
+- [x] **Fase 0 — Higiene do Repo & Docs Base:** criar `.gitignore` na raiz, abrir branch `feat/backend-setup` e versionar `docs/`.
+- [ ] **Fase 1 — Base do Backend:** inicializar `backend/` (Node + TS + Express + SQLite + seed dos 6 serviços + `GET /health` + primeiro teste com `node:test`).
+- [ ] **Fase 2 — Gateway de Pagamento (Stripe):**
+  - **2.1 Spec:** escrever e aprovar `docs/backend/specs/01-payment-gateway.md`.
+  - **2.2 Implementação:** `POST /payments/checkout`, `POST /payments/webhook` (assinatura `stripe-signature` + `express.raw` + idempotência), `GET /payments/:id` e `POST /payments/:id/refund`.
+  - **2.3 Testes:** bateria automatizada (`node:test`) cobrindo os critérios da Spec + teste ponta a ponta com **Stripe CLI**.
+- [ ] **Fase 3 — Motor de Cupons (Influencers):** Spec (`02-coupons.md`) → implementação (CRUD, validação, desconto no checkout, contagem por influencer) → testes (`node:test`).
+- [ ] **Fase 4 — Motor de Agendamento:** Spec (`03-booking-engine.md`) → implementação (agenda, horários livres, trava temporária no checkout, confirmação via webhook) → testes (`node:test`).
