@@ -146,5 +146,29 @@ Estes itens travam o fechamento final da Spec [`docs/backend/specs/01-payment-ga
 
 ---
 
+## Grupo D — Descoberta de Negócio para Fases 3 e 4 (Aguardando Cliente / `DiassDev`)
+
+### 15. Regras do Motor de Cupons / Influencers (Fase 3)
+- **Status:** `Aberto` (perguntas enviadas para `DiassDev` validar com a barbearia)
+- **O que precisa definir antes da Spec `02-coupons.md`:**
+  1. **Tipos de desconto e limites:** `%`, valor fixo em reais ou ambos; teto máximo em R\$ para cupons `%`; valor mínimo de serviço para cupom fixo (ex.: não zerar ou achatar `Manutenção` de R\$ 40).
+  2. **Cupom de 100% vs. piso mínimo (`>= R$ 0,50`):** conectado ao item #9 deste documento.
+  3. **Regras contra abuso & elegibilidade:** confirmação de 1 cupom por agendamento; restrição opcional por **serviço** e por **dia da semana** (ex.: só Ter–Qui); uso exclusivo de **1ª visita** vs. recorrente; limite por cliente (e como identificar: e-mail/WhatsApp/CPF); limite total de usos e validade.
+  4. **Ciclo de uso em abandono/reembolso:** se pagamento com cupom limitado expirar ou for reembolsado, o saldo do cupom é devolvido?
+  5. **Comissionamento & relatórios:** 1 código vs. múltiplos códigos por influencer; cálculo de comissão (% fixa ou por influencer, sobre valor cheio ou líquido); métricas e filtros do relatório.
+  6. **Gestão operacional:** quem cadastra/pausa cupons (painel admin futuro no site ou via API no início).
+
+### 16. Regras do Motor de Agendamento (Fase 4)
+- **Status:** `Aberto` (perguntas enviadas para `DiassDev` validar com a barbearia)
+- **O que precisa definir antes da Spec `03-booking-engine.md`:**
+  1. **Equipe & especialidades:** quantos profissionais atendem simultaneamente; se todos fazem todos os serviços ou há especialistas por serviço; se o cliente escolhe o profissional ou só o horário.
+  2. **Grade, duração e folgas:** confirmação de `Ter–Sáb, 9h–20h`; pausa de almoço; **duração real** de cada um dos 6 serviços (item #3); intervalo/respiro entre atendimentos; grade de hora em hora (`09:00, 10:00`) vs. meia em meia hora (`09:00, 09:30`).
+  3. **Antecedência & janela futura:** antecedência mínima para marcar no mesmo dia (ex.: 2h) e quantos dias à frente a agenda abre (ex.: 30 dias).
+  4. **Agenda híbrida (Site + WhatsApp/Presencial):** como o dono bloqueia manualmente horários ocupados no balcão/WhatsApp ou folgas/feriados para o site não vender o mesmo horário.
+  5. **Cancelamento, remarcação & no-show:** prazo mínimo para cancelar/remarcar com estorno; perda do valor em caso de falta.
+  6. **Notificações & dados oficiais:** se confirmação basta na tela/e-mail ou precisa de aviso no WhatsApp; confirmação dos dados oficiais do local (item #4).
+
+---
+
 ## Histórico de Itens Resolvidos
 *(Vazio por enquanto — itens concluídos serão movidos para cá com a data e PR correspondente.)*
