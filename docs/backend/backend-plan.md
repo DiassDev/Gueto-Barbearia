@@ -131,10 +131,19 @@ Sem TDD rígido e sem acumular dívida técnica pro final: cada fase entrega seu
 ## 7. Checklist por Fases (SDD)
 
 - [x] **Fase 0 — Higiene do Repo & Docs Base:** criar `.gitignore` na raiz, abrir branch `feat/backend-setup` e versionar `docs/`.
-- [ ] **Fase 1 — Base do Backend:** inicializar `backend/` (Node + TS + Express + SQLite + seed dos 6 serviços + `GET /health` + primeiro teste com `node:test`).
+- [x] **Fase 1 — Base do Backend:** inicializar `backend/` (Node + TS + Express + SQLite + seed dos 6 serviços + `GET /health` + `GET /services` + testes com `node:test`).
 - [ ] **Fase 2 — Gateway de Pagamento (Stripe):**
   - **2.1 Spec:** escrever e aprovar `docs/backend/specs/01-payment-gateway.md`.
   - **2.2 Implementação:** `POST /payments/checkout`, `POST /payments/webhook` (assinatura `stripe-signature` + `express.raw` + idempotência), `GET /payments/:id` e `POST /payments/:id/refund`.
   - **2.3 Testes:** bateria automatizada (`node:test`) cobrindo os critérios da Spec + teste ponta a ponta com **Stripe CLI**.
 - [ ] **Fase 3 — Motor de Cupons (Influencers):** Spec (`02-coupons.md`) → implementação (CRUD, validação, desconto no checkout, contagem por influencer) → testes (`node:test`).
 - [ ] **Fase 4 — Motor de Agendamento:** Spec (`03-booking-engine.md`) → implementação (agenda, horários livres, trava temporária no checkout, confirmação via webhook) → testes (`node:test`).
+
+---
+
+## 8. Decisões de Arquitetura (ADRs)
+
+- **ADR-01 — Stack enxuta sem ORM/Zod:** optamos por Express + SQL puro em `repositories/` + validação explícita em TypeScript para evitar overengineering e manter o código leve e transparente.
+- **ADR-02 — Recursos nativos do Node 24 (`node:sqlite`, `node:test`, TS nativo):** elimina `tsx`, `esbuild` e compiladores nativos C++ no Windows, mantendo zero vulnerabilidades e build rápido (`tsc` com `rewriteRelativeImportExtensions`).
+- **ADR-03 — Composition Root + contratos `T | Promise<T>`:** `app.ts` não importa banco de dados; `server.ts` injeta as dependências e os repositórios/controllers já suportam `async/await`, permitindo futura migração de SQLite (síncrono) para PostgreSQL `pg` (assíncrono) sem reescrever controllers ou regras de negócio.
+- **ADR-04 — Preços oficiais em centavos no backend:** a tabela `services` é a fonte única de verdade de valores (inteiros em centavos, evitando erro de float e manipulação de preço no navegador), com slug ASCII normalizado (`trancas`).
