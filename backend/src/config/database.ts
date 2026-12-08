@@ -12,6 +12,8 @@ interface ServiceSeed {
 
 // Preços vivem no backend em centavos (fonte única de verdade para evitar
 // manipulação de valor no frontend e erros de arredondamento com float).
+// TODO(fase-2): confirmar com o cliente se os 6 preços iniciais são os oficiais (ver docs/pendencias.md #2).
+// TODO(fase-4): confirmar duration_minutes reais de cada serviço com a barbearia (ver docs/pendencias.md #3).
 const DEFAULT_SERVICES_SEED: ServiceSeed[] = [
   {
     id: "corte",
@@ -43,6 +45,7 @@ const DEFAULT_SERVICES_SEED: ServiceSeed[] = [
   },
   {
     // Slug normalizado em ASCII (sem cedilha) para uso seguro em URLs e metadados da Stripe.
+    // TODO(integracao): alinhar com frontend/src/data/servicesData.ts que usa id "tranças" (ver docs/pendencias.md #1).
     id: "trancas",
     slug: "trancas",
     name: "Tranças",

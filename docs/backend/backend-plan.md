@@ -44,12 +44,14 @@
 
 ```text
 docs/
+├── pendencias.md                 # Radar central de placeholders, pendências e pontos de integração
 ├── workflow/
 │   └── trello.md                 # Processo do quadro Trello (compartilhado com frontend)
 └── backend/
     ├── backend-plan.md           # Este documento (visão geral, stack, fases e decisões)
     └── specs/
-        ├── 01-payment-gateway.md # Spec da Gateway Stripe (contratos + critérios de aceite)
+        ├── 00-backend-base.md    # Spec da base do backend (concluída)
+        ├── 01-payment-gateway/   # Spec da Gateway Stripe dividida por blocos atômicos
         ├── 02-coupons.md         # Spec do Motor de Cupons
         └── 03-booking-engine.md  # Spec do Motor de Agendamento
 
@@ -133,7 +135,14 @@ Sem TDD rígido e sem acumular dívida técnica pro final: cada fase entrega seu
 - [x] **Fase 0 — Higiene do Repo & Docs Base:** criar `.gitignore` na raiz, abrir branch `feat/backend-setup` e versionar `docs/`.
 - [x] **Fase 1 — Base do Backend:** inicializar `backend/` (Node + TS + Express + SQLite + seed dos 6 serviços + `GET /health` + `GET /services` + testes com `node:test`).
 - [ ] **Fase 2 — Gateway de Pagamento (Stripe):**
-  - **2.1 Spec:** escrever e aprovar `docs/backend/specs/01-payment-gateway.md`.
+  - **2.1 Spec:** escrever e aprovar `docs/backend/specs/01-payment-gateway/` (em blocos atômicos).
+    - [ ] **Bloco 1 — Modelo de Checkout:** Stripe Checkout (hospedado) vs. PaymentIntent/Elements e URLs de retorno *(aguardando cliente)*.
+    - [ ] **Bloco 2 — Meios de Pagamento:** moeda (`BRL`), Cartão de Crédito e/ou Pix, parcelamento e expiração *(aguardando cliente)*.
+    - [ ] **Bloco 3 — Contrato de Entrada & LGPD:** campos de `POST /payments/checkout`, retorno seguro de `GET /payments/:id` e fluxo pós-pagamento *(aguardando cliente)*.
+    - [x] **Bloco 4 — Ciclo de Vida, Webhooks & Idempotência:** [`bloco-04-lifecycle-webhooks.md`](./specs/01-payment-gateway/bloco-04-lifecycle-webhooks.md) *(aprovado)*.
+    - [ ] **Bloco 5 — Reembolso & Autenticação Admin:** fluxo manual vs. endpoint protegido (`POST /payments/:id/refund`) *(aguardando cliente)*.
+    - [x] **Bloco 6 — Modelagem de Banco (`payments` + `webhook_events`):** [`bloco-06-database-model.md`](./specs/01-payment-gateway/bloco-06-database-model.md) *(aprovado — Caminho A provisório em `docs/pendencias.md` #9)*.
+    - [x] **Bloco 7 — Arquitetura & Spec-Driven Testing:** [`bloco-07-architecture-testing.md`](./specs/01-payment-gateway/bloco-07-architecture-testing.md) *(aprovado e auditado — `PaymentProvider` tipado, `PaymentRepository` síncrono, 25 casos de teste + Stripe CLI)*.
   - **2.2 Implementação:** `POST /payments/checkout`, `POST /payments/webhook` (assinatura `stripe-signature` + `express.raw` + idempotência), `GET /payments/:id` e `POST /payments/:id/refund`.
   - **2.3 Testes:** bateria automatizada (`node:test`) cobrindo os critérios da Spec + teste ponta a ponta com **Stripe CLI**.
 - [ ] **Fase 3 — Motor de Cupons (Influencers):** Spec (`02-coupons.md`) → implementação (CRUD, validação, desconto no checkout, contagem por influencer) → testes (`node:test`).
@@ -145,5 +154,5 @@ Sem TDD rígido e sem acumular dívida técnica pro final: cada fase entrega seu
 
 - **ADR-01 — Stack enxuta sem ORM/Zod:** optamos por Express + SQL puro em `repositories/` + validação explícita em TypeScript para evitar overengineering e manter o código leve e transparente.
 - **ADR-02 — Recursos nativos do Node 24 (`node:sqlite`, `node:test`, TS nativo):** elimina `tsx`, `esbuild` e compiladores nativos C++ no Windows, mantendo zero vulnerabilidades e build rápido (`tsc` com `rewriteRelativeImportExtensions`).
-- **ADR-03 — Composition Root + contratos `T | Promise<T>`:** `app.ts` não importa banco de dados; `server.ts` injeta as dependências e os repositórios/controllers já suportam `async/await`, permitindo futura migração de SQLite (síncrono) para PostgreSQL `pg` (assíncrono) sem reescrever controllers ou regras de negócio.
+- **ADR-03 — Repositórios síncronos (`node:sqlite`) na Fase 2 & caminho para PostgreSQL:** na Fase 1, `ServiceRepository` usou `T | Promise<T>` com Composition Root em `server.ts`. Na Fase 2, `PaymentRepository` passa a retornar **`T` síncrono**, pois `node:sqlite` exige transações síncronas (`BEGIN IMMEDIATE` → `COMMIT`) sem `await` no meio e `T | Promise<T>` cria risco de esquecer `await`. Na futura migração para PostgreSQL (`pg`), a interface passa a `Promise<T>`: o TypeScript acusa os usos do retorno e a regra `@typescript-eslint/no-floating-promises` cobre chamadas sem `await`. O miolo transacional de `applyWebhookTransition` será reescrito (`ON CONFLICT` + `UPDATE` condicional), mantendo estável o contrato de resultados `applied | duplicate | ignored | retry`.
 - **ADR-04 — Preços oficiais em centavos no backend:** a tabela `services` é a fonte única de verdade de valores (inteiros em centavos, evitando erro de float e manipulação de preço no navegador), com slug ASCII normalizado (`trancas`).

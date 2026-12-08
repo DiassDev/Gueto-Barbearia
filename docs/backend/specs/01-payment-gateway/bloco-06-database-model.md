@@ -1,0 +1,176 @@
+# Bloco 6 — Modelagem de Banco (`payments` + `webhook_events`)
+
+- **Status:** `Aprovado (revisado após auditoria)` *(Caminho A provisório para cupom 100% — ver [`docs/pendencias.md` #9](../../../pendencias.md#9-cupom-de-100--pagamento-gratuito-is_free--1))*
+
+---
+
+## 1. Configuração Obrigatória da Conexão (SQLite)
+
+Todo banco aberto em `backend/src/config/database.ts` deve aplicar:
+
+```sql
+PRAGMA foreign_keys = ON;     -- desligado por padrão no SQLite; garante integridade das REFERENCES
+PRAGMA journal_mode = WAL;    -- leitura e escrita concorrentes (apenas para banco em arquivo)
+PRAGMA busy_timeout = 5000;   -- evita SQLITE_BUSY quando dois webhooks chegam juntos no BEGIN IMMEDIATE
+```
+
+> **Padrão de compatibilidade (SQLite → PostgreSQL):** valores monetários sempre em centavos (`INTEGER`), datas em ISO-8601 UTC (`TEXT`), booleanos como `INTEGER` (`0`/`1`), `FOREIGN KEY` explícitas e SQL isolado em `repositories/`.
+
+---
+
+## 2. Tabela `payments`
+
+> **Nota de migração SQLite:** o SQLite não suporta adicionar coluna `UNIQUE` via `ALTER TABLE`. Como ainda não estamos em produção, incluir `idempotency_key` e `request_hash` diretamente no `CREATE TABLE` abaixo.
+
+```sql
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,                                  -- UUID gerado pelo backend ANTES de chamar a Stripe
+  service_id TEXT NOT NULL REFERENCES services(id),     -- referência informativa (preço real fica em snapshot abaixo)
+  coupon_id TEXT,                                       -- FK adicionada na Fase 3 (Cupons)
+
+  idempotency_key TEXT UNIQUE,                          -- evita duplicidade em duplo clique no checkout (NULL permitido para múltiplos registros internos)
+  request_hash TEXT,                                    -- SHA-256 do payload relevante; mesma chave + hash diferente retorna 422
+
+  stripe_session_id TEXT UNIQUE,                        -- NULL em pagamento gratuito ou antes de criar a session
+  stripe_payment_intent_id TEXT UNIQUE,                 -- preenchido no completed/async_succeeded; usado pelo charge.refunded
+
+  original_amount_cents INTEGER NOT NULL CHECK (original_amount_cents > 0),
+  discount_cents        INTEGER NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
+  final_amount_cents    INTEGER NOT NULL CHECK (final_amount_cents >= 0),
+  refunded_amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (refunded_amount_cents >= 0),
+  currency TEXT NOT NULL DEFAULT 'brl' CHECK (currency = 'brl'),
+
+  is_free INTEGER NOT NULL DEFAULT 0 CHECK (is_free IN (0, 1)),
+
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'paid', 'partially_refunded', 'refunded', 'expired', 'failed')),
+
+  failure_reason TEXT
+    CHECK (failure_reason IS NULL OR failure_reason IN
+      ('stripe_session_creation_failed', 'async_payment_failed')),
+
+  needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+  review_reason TEXT
+    CHECK (review_reason IS NULL OR review_reason IN
+      ('amount_mismatch',
+       'late_payment_after_terminal_state',
+       'duplicate_booking_payment',
+       'free_payment_received_webhook',
+       'refund_exceeds_amount')),
+
+  customer_name  TEXT NOT NULL,
+  customer_email TEXT,                                  -- definir obrigatoriedade no Bloco 3
+  checkout_url   TEXT,                                  -- expira junto com a session; não reutilizar após 'expired'
+  expires_at     TEXT,                                  -- ISO-8601 UTC; NULL em pagamento gratuito
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL,
+
+  -- Coerência dos valores
+  CHECK (final_amount_cents = original_amount_cents - discount_cents),
+  CHECK (refunded_amount_cents <= final_amount_cents),
+
+  -- Pagamento gratuito (cupom 100%): valor zero, já pago, sem vínculo com a Stripe
+  CHECK (
+    (is_free = 1 AND final_amount_cents = 0 AND status = 'paid'
+       AND stripe_session_id IS NULL AND stripe_payment_intent_id IS NULL)
+    OR
+    (is_free = 0 AND final_amount_cents > 0)
+  ),
+
+  -- failure_reason só existe em pagamento failed; needs_review exige motivo; idempotency_key e request_hash andam sempre juntos
+  CHECK (failure_reason IS NULL OR status = 'failed'),
+  CHECK (needs_review = 0 OR review_reason IS NOT NULL),
+  CHECK (
+    (idempotency_key IS NULL AND request_hash IS NULL)
+    OR
+    (idempotency_key IS NOT NULL AND request_hash IS NOT NULL)
+  )
+);
+
+CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
+CREATE INDEX IF NOT EXISTS idx_payments_needs_review ON payments(needs_review) WHERE needs_review = 1;
+CREATE INDEX IF NOT EXISTS idx_payments_pending_expires ON payments(status, expires_at) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_payments_service_id ON payments(service_id);
+```
+
+### Notas de Projeto
+- **Snapshot de preço:** `original_amount_cents`, `discount_cents` e `final_amount_cents` são gravados na criação e nunca recalculados a partir de `services`.
+- **UUID antes da Stripe:** o registro `pending` nasce antes de `stripe.checkout.sessions.create`, enviando `payment.id` como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id` para reconciliação caso ocorra queda ou `charge.refunded` chegue antes do `completed`.
+- **Falha antes da Stripe:** se a chamada à Stripe falhar, o pagamento vai para `failed` com `failure_reason = 'stripe_session_creation_failed'` (transição local, sem webhook).
+- **Idempotência de criação:** se a mesma `idempotency_key` chegar novamente (`INSERT OR IGNORE` com `changes === 0` → relê registro existente):
+  - `request_hash` diferente (`serviceId` ou cupom divergente) → retorna **`422 Unprocessable Entity`**.
+  - Mesmo `request_hash` com `status = 'pending'` e `checkout_url IS NULL` (requisição concorrente ainda aguardando a Stripe) → retorna **`409 Conflict`** (`Retry-After: 2`).
+  - Mesmo `request_hash` com `status = 'failed'` → retorna **`502 Bad Gateway`** (exige nova chave para nova tentativa).
+  - Mesmo `request_hash` com `status = 'expired'` → retorna **`410 Gone`** (sessão expirou; exige nova chave).
+  - Mesmo `request_hash` com `status = 'pending'` (com `checkout_url`) ou `paid` (`is_free = 1`) → devolve o pagamento já existente, sem criar nova sessão.
+- **Limites da Stripe:**
+  - `expires_at`: usar **30 minutos** (mínimo aceito pela Stripe, que varia de 30 min a 24 h).
+  - Mínimo em `BRL`: constante `STRIPE_MIN_AMOUNT_CENTS = 50` (R\$ 0,50 para Cartão/Pix), validada no `PaymentService` (não como `CHECK` no banco).
+- **`updated_at`:** atualizado exclusivamente pelo repositório em todo `UPDATE` (sem triggers).
+
+---
+
+## 3. Tabela `webhook_events`
+
+```sql
+CREATE TABLE IF NOT EXISTS webhook_events (
+  stripe_event_id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  payment_id TEXT REFERENCES payments(id),              -- NULL quando nenhum pagamento local foi encontrado
+  outcome TEXT NOT NULL CHECK (outcome IN ('applied', 'ignored')),
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_events_created_at ON webhook_events(created_at);  -- limpeza > 90 dias
+CREATE INDEX IF NOT EXISTS idx_webhook_events_payment_id ON webhook_events(payment_id) WHERE payment_id IS NOT NULL;
+```
+
+---
+
+## 4. Contrato do Repositório: `applyWebhookTransition(...)`
+
+Executa uma única transação atômica: `BEGIN IMMEDIATE` → `INSERT OR IGNORE INTO webhook_events` (se `changes === 0`, faz `COMMIT` e retorna `duplicate` imediatamente) → busca/valida pagamento e executa `UPDATE payments ... WHERE id = ? AND status IN (...)` → `COMMIT` (`ROLLBACK` desfaz tudo — inclusive o `INSERT` em `webhook_events` — em `retry` ou qualquer erro).
+
+| Resultado | Quando acontece | Transação | Resposta HTTP |
+|---|---|---|---|
+| `applied` | Transição válida aplicada | `COMMIT` | `200` |
+| `duplicate` | `changes === 0` no `INSERT OR IGNORE` (reentrega ou corrida) | `COMMIT` sem alterações | `200` |
+| `ignored` | Transição inválida, pagamento não encontrado, mismatch de valor/moeda, evento em pagamento gratuito ou `charge.refunded` em `pending` com `needs_review = 1` | `COMMIT` (`outcome = 'ignored'`, log/alerta + `needs_review` quando aplicável) | `200` |
+| `retry` | `charge.refunded` chegou com `(status = 'pending' AND needs_review = 0)` ou `(status IN ('expired', 'failed') AND stripe_payment_intent_id IS NULL)` | `ROLLBACK` (não grava evento) | `500` (Stripe retenta) |
+| *(erro inesperado)* | Falha de banco ou infraestrutura | `ROLLBACK` | `500` |
+
+---
+
+## 5. Cupom de 100% (Fluxo Gratuito — Caminho A Provisório)
+
+| Valor final (`final_amount_cents`) | Comportamento |
+|---|---|
+| `final === 0` | Fluxo gratuito: não chama a Stripe |
+| `0 < final < 50` (`STRIPE_MIN_AMOUNT_CENTS`) | Cupom rejeitado (`422`) |
+| `final >= 50` | Fluxo normal: `pending` → Checkout Session na Stripe |
+
+### Regras do Fluxo Gratuito (`createFreePayment` privado no `PaymentService`)
+- Mantém um único `if (finalAmountCents === 0)` explícito no `PaymentService` delegando para `createFreePayment(...)` (sem abstração artificial de `FreePaymentProvider`).
+- Executa em **transação única**:
+  1. `INSERT INTO payments` com `is_free = 1`, `status = 'paid'`, `final_amount_cents = 0`, `stripe_* = NULL`, `expires_at = NULL`, `idempotency_key` e `request_hash`.
+  2. Consumo do cupom (incremento de uso validando limite na Fase 3) na mesma transação.
+  3. Em erro → `ROLLBACK` completo.
+- A resposta não retorna `checkout_url`.
+- Pagamento gratuito nunca recebe webhook da Stripe: se algum evento resolver para ele, resultado é `ignored` (`200`), `needs_review = 1`, `review_reason = 'free_payment_received_webhook'` e `[ALERT]`.
+- Pagamento gratuito não possui reembolso (`refunded_amount_cents` permanece `0`; cancelamento tratado na Fase 4).
+- O desconto aplicado é limitado a `original_amount_cents` antes de calcular `final_amount_cents`.
+
+---
+
+## 6. Varredura de `pending` Órfãos
+
+Função pura exportada no repositório/serviço para ser testável com relógio injetado (`expireStalePayments(nowIso)`), sem depender de timers nos testes; o `setInterval(...).unref()` roda apenas no `server.ts` (limpo no `shutdown`):
+
+```sql
+UPDATE payments
+SET status = 'expired', updated_at = ?
+WHERE status = 'pending' AND is_free = 0 AND expires_at < ?;  -- cutoffIso = now - 5 min (tolerância após expires_at para o webhook da Stripe chegar primeiro)
+```
+
+- Se o webhook `checkout.session.expired` já rodou antes, o `UPDATE` condicional afeta `0` linhas (no-op).
+- Se um pagamento tardio chegar depois da varredura, vale a regra `expired → paid` com `needs_review = 1` e `[ALERT]`.
