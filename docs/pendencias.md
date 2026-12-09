@@ -24,6 +24,20 @@ git grep -n "TODO(" backend/
 
 ---
 
+## Respostas Recebidas & Decisões Confirmadas (Log Vivo)
+
+> Registra aqui tudo o que já foi respondido pelo cliente / `DiassDev` (`Scooby`) antes mesmo de um item inteiro estar 100% fechado. Assim perguntas e respostas continuam no mesmo documento único, sem dispersão. Quando um item estiver totalmente fechado e especificado, ele passa para o **Histórico de Itens Resolvidos** no final.
+
+### 09/12/2026 — Retorno via `Scooby` (Negócio, Agenda & Arquitetura)
+- **Profissional único no MVP (`#16`):** hoje a barbearia conta apenas com o **Peaga** como barbeiro (não há seleção de múltiplos profissionais).
+- **Atendimento a domicílio (`#4`, `#7`, `#16`):** Peaga não possui espaço físico fixo ainda; atende a domicílio enquanto junta capital para abrir um local próprio.
+- **Agenda montada no Admin (`#8`, `#15`, `#16`, `#17`):** por ter uma *side hustle* e horários flexíveis sem padrão fixo, o próprio Peaga declara os horários disponíveis na página Admin, e o site exibe apenas o que foi aberto.
+- **Janela futura (`#16`):** confirmada janela de **30 dias** à frente (exemplo: agenda de dezembro já fechada).
+- **Intervalo de horários (`#16`):** em discussão com o Peaga hoje para definir grade/deslocamento.
+- **Roadmap & arquitetura (`#15`, `#17`, `#18`):** foco em **cursos**, **sistema de cupons** e **pagamento no site**, com arquitetura **simples, modular e ortogonal** no backend e apoio de um **CMS** para partes do site *(disparou os itens #17 e #18 para alinhar fronteiras)*.
+
+---
+
 ## Grupo A — Catálogo, Dados Provisórios & Integração Frontend ↔ Backend
 
 ### 1. Slug de "Tranças" divergente (`trancas` no Backend vs `tranças` no Frontend)
@@ -60,9 +74,9 @@ git grep -n "TODO(" backend/
 - **Tipo:** Placeholder de Conteúdo / UX (não alteramos `frontend/` pelo backend)
 - **Status:** `Aberto` (alinhar com `DiassDev`)
 - **Onde está:**
-  - [`frontend/src/components/Contact.tsx`](../frontend/src/components/Contact.tsx): WhatsApp placeholder `+55 (11) 99999-9999`, link do Google Maps apontando para `Rua Augusta 1234, São Paulo` enquanto o texto exibe `Volta Redonda, RJ`.
+  - [`frontend/src/components/Contact.tsx`](../frontend/src/components/Contact.tsx): WhatsApp placeholder `+55 (11) 99999-9999`, link do Google Maps apontando para `Rua Augusta 1234, São Paulo` enquanto o texto exibe `Volta Redonda, RJ` (e o Peaga atualmente atende **a domicílio**, sem espaço físico fixo).
   - [`frontend/src/data/servicesData.ts`](../frontend/src/data/servicesData.ts): descrições `"Lorem Ipsum"` em `Locs` e `Tranças`.
-- **Por que é importante:** quando integrarmos o checkout e a tela de confirmação pós-pagamento (ou redirecionamento para WhatsApp oficial da barbearia), o número de WhatsApp e endereço precisam ser os reais do cliente.
+- **Por que é importante:** quando integrarmos o checkout e a tela de confirmação pós-pagamento (ou redirecionamento para WhatsApp oficial da barbearia), o número de WhatsApp, área de cobertura e endereço (ou indicação de atendimento a domicílio) precisam refletir a operação real.
 
 ---
 
@@ -87,6 +101,7 @@ Estes itens travam o fechamento final da Spec [`docs/backend/specs/01-payment-ga
 - **Status:** `Aberto` (Bloco 3 da Fase 2.1)
 - **O que precisa decidir:**
   - Hoje o formulário do frontend pede apenas `Nome`. Para Stripe e contato de confirmação, vamos exigir **E-mail** e/ou **WhatsApp/Telefone**?
+  - Como o Peaga atende **a domicílio** (item #16), o **endereço de atendimento** do cliente entra apenas na Fase 4 (`bookings`, com coleta na etapa de agendamento) ou a Fase 2 já vai ao ar antes e precisará coletá-lo no checkout?
   - O cliente agenda sempre **1 serviço por pagamento** ou pode combinar vários (ex.: Corte + Manutenção)?
   - O que `GET /payments/:id` devolve para a tela de retorno sem expor PII desnecessária (LGPD).
 - **Por que é importante:** impacta validação de entrada em `POST /payments/checkout`, schema/campos obrigatórios e envio de recibo pela Stripe.
@@ -94,7 +109,7 @@ Estes itens travam o fechamento final da Spec [`docs/backend/specs/01-payment-ga
 ### 8. Reembolso pelo Sistema (`POST /payments/:id/refund`) & Conta Stripe
 - **Status:** `Aberto` (Bloco 5 da Fase 2.1)
 - **O que precisa decidir:**
-  - O reembolso será feito apenas manualmente pelo dono no painel da Stripe, ou haverá um endpoint administrativo (`POST /payments/:id/refund`) protegido por API Key / autenticação?
+  - O reembolso será feito apenas manualmente pelo dono no painel da Stripe, ou haverá um endpoint administrativo (`POST /payments/:id/refund`) protegido por API Key / autenticação? *(Nota: com a confirmação de que o Peaga terá uma **página Admin** para montar a agenda — item #16 — vale definir uma autenticação Admin unificada para Agenda, Cupons e eventual Reembolso.)*
   - Reembolso apenas total ou também parcial?
   - Qual conta Stripe será usada para o **Modo Teste** (conta oficial do dono da barbearia ou conta sandbox de dev por enquanto)?
 - **Por que é importante:** define se criamos rota admin autenticada agora na Fase 2 e garante que os testes com a **Stripe CLI** rodem na conta certa.
@@ -153,20 +168,45 @@ Estes itens travam o fechamento final da Spec [`docs/backend/specs/01-payment-ga
 - **O que precisa definir antes da Spec `02-coupons.md`:**
   1. **Tipos de desconto e limites:** `%`, valor fixo em reais ou ambos; teto máximo em R\$ para cupons `%`; valor mínimo de serviço para cupom fixo (ex.: não zerar ou achatar `Manutenção` de R\$ 40).
   2. **Cupom de 100% vs. piso mínimo (`>= R$ 0,50`):** conectado ao item #9 deste documento.
-  3. **Regras contra abuso & elegibilidade:** confirmação de 1 cupom por agendamento; restrição opcional por **serviço** e por **dia da semana** (ex.: só Ter–Qui); uso exclusivo de **1ª visita** vs. recorrente; limite por cliente (e como identificar: e-mail/WhatsApp/CPF); limite total de usos e validade.
+  3. **Regras contra abuso & elegibilidade:** confirmação de 1 cupom por agendamento; restrição opcional por **serviço** (e se futuros **cursos** do item #18 entram ou não) e por **dia da semana** (ex.: só Ter–Qui); uso exclusivo de **1ª visita** vs. recorrente; limite por cliente (e como identificar: e-mail/WhatsApp/CPF); limite total de usos e validade.
   4. **Ciclo de uso em abandono/reembolso:** se pagamento com cupom limitado expirar ou for reembolsado, o saldo do cupom é devolvido?
   5. **Comissionamento & relatórios:** 1 código vs. múltiplos códigos por influencer; cálculo de comissão (% fixa ou por influencer, sobre valor cheio ou líquido); métricas e filtros do relatório.
-  6. **Gestão operacional:** quem cadastra/pausa cupons (painel admin futuro no site ou via API no início).
+  6. **Gestão operacional:** quem cadastra/pausa cupons (na mesma página Admin da agenda do Peaga ou via API/CMS — alinhar com itens #16 e #17).
 
 ### 16. Regras do Motor de Agendamento (Fase 4)
-- **Status:** `Aberto` (perguntas enviadas para `DiassDev` validar com a barbearia)
-- **O que precisa definir antes da Spec `03-booking-engine.md`:**
-  1. **Equipe & especialidades:** quantos profissionais atendem simultaneamente; se todos fazem todos os serviços ou há especialistas por serviço; se o cliente escolhe o profissional ou só o horário.
-  2. **Grade, duração e folgas:** confirmação de `Ter–Sáb, 9h–20h`; pausa de almoço; **duração real** de cada um dos 6 serviços (item #3); intervalo/respiro entre atendimentos; grade de hora em hora (`09:00, 10:00`) vs. meia em meia hora (`09:00, 09:30`).
-  3. **Antecedência & janela futura:** antecedência mínima para marcar no mesmo dia (ex.: 2h) e quantos dias à frente a agenda abre (ex.: 30 dias).
-  4. **Agenda híbrida (Site + WhatsApp/Presencial):** como o dono bloqueia manualmente horários ocupados no balcão/WhatsApp ou folgas/feriados para o site não vender o mesmo horário.
-  5. **Cancelamento, remarcação & no-show:** prazo mínimo para cancelar/remarcar com estorno; perda do valor em caso de falta.
-  6. **Notificações & dados oficiais:** se confirmação basta na tela/e-mail ou precisa de aviso no WhatsApp; confirmação dos dados oficiais do local (item #4).
+- **Status:** `Em andamento` (primeiras respostas recebidas via Scooby em 09/12/2026; aguardando conversa com Peaga sobre intervalos, domicílio e cancelamento)
+- **Já confirmado com Scooby (09/12/2026):**
+  1. **Equipe:** profissional único no MVP — apenas o **Peaga** atende (sem seleção de barbeiro por enquanto).
+  2. **Local de atendimento:** **a domicílio** (atualmente não possui espaço físico fixo; está juntando capital para abrir o próprio ponto no futuro).
+  3. **Agenda dinâmica montada no Admin (em vez de grade fixa):** como o Peaga tem uma *side hustle* e horários flexíveis sem padrão fixo, ele mesmo **declara os horários disponíveis na página Admin**, e o frontend exibe para o cliente apenas o que ele abriu (o que também resolve folgas, bloqueios manuais e meses já fechados como dezembro).
+  4. **Janela futura:** **30 dias** à frente confirmados.
+- **O que ainda precisa definir antes da Spec `03-booking-engine.md` (incluindo pontos novos do modelo a domicílio):**
+  1. **Intervalo & formato da agenda Admin:** (Scooby informou que discutirão hoje com o Peaga) o Peaga prefere declarar **janelas abertas** (ex.: *"14h às 19h"* e o sistema fatia automaticamente pela duração + intervalo) ou **horários exatos**? Qual o tempo de **deslocamento/respiro** entre atendimentos a domicílio?
+  2. **Duração real dos 6 serviços:** obrigatório confirmar os minutos exatos de cada serviço (item #3).
+  3. **Endereço do cliente & área de cobertura (domicílio):** o endereço completo do cliente (rua, número, bairro, complemento/referência) precisa ser coletado já no site durante o agendamento/checkout (impacta Bloco 3 / Fase 4)? Existe **área de atendimento limitada** (ex.: apenas Volta Redonda/bairros específicos) e **taxa de deslocamento** (ou já está embutida no preço)?
+  4. **Antecedência mínima no mesmo dia:** quanto tempo antes o cliente pode reservar (ex.: 2h, 4h ou só até o dia anterior, considerando deslocamento até a casa do cliente)?
+  5. **Cancelamento, remarcação & no-show:** prazo mínimo para cancelar/remarcar com estorno e regra para falta / cliente não atender no endereço combinado.
+  6. **Acesso Admin & notificações:** confirmação de autenticação simples para a página Admin do Peaga (que unificará agenda + cupons + eventuais reembolsos) e se precisa de aviso automático no WhatsApp/e-mail além da tela.
+
+### 17. Fronteira de Responsabilidade: Nosso Backend ↔ CMS (`DiassDev` / Scooby)
+- **Status:** `Aberto` (descoberta nova em 09/12/2026 — Scooby mencionou uso de CMS)
+- **O que é:** Scooby informou que pretende usar um **CMS** para cuidar de parte do site em constante evolução, mantendo modularidade/ortogonalidade no backend.
+- **O que precisa alinhar antes de integrar:**
+  1. **Qual CMS será usado?** (ex.: Sanity, Strapi, Directus, Payload, Contentful, etc.)
+  2. **Onde mora o Admin do Peaga?** A *"página admin"* onde o Peaga monta a agenda (e eventualmente gerencia serviços/cupons) será uma tela própria no frontend falando com o **nosso backend**, ou o Scooby pretende usar o próprio painel do **CMS** para isso? *(Se o CMS gerir agenda ou catálogo, nosso backend precisará ler/sincronizar com o CMS sem gerar conflito.)*
+  3. **Divisão clara de responsabilidades (Fonte Única da Verdade):**
+     - **CMS (Editorial/Visual):** textos, fotos, portfólio, depoimentos, seções institucionais, descrições de serviços/cursos.
+     - **Nosso Backend (Transacional/Financeiro):** preços oficiais em centavos (`price_cents`), pagamentos Stripe + webhooks, cupons/comissões, motor de agendamento e agenda Admin do Peaga.
+  4. **Atenção crítica com preços:** se o CMS também cadastrar serviços/preços, o backend nunca pode confiar no preço vindo do navegador — precisamos definir se o preço oficial fica no nosso banco ou se o backend consulta/sincroniza o CMS *server-to-server*.
+
+### 18. Expansão Futura: Venda de Cursos (Impacto em Pagamentos & Cupons)
+- **Status:** `Aberto` (descoberta nova em 09/12/2026 — Peaga pretende lançar cursos)
+- **O que é:** Peaga planeja lançar **cursos** no site além dos serviços de barbearia.
+- **O que precisa alinhar (mesmo que Cursos fique para uma Fase 5):**
+  1. **Formato & entrega:** os cursos serão **online** (gravados/área de membros, exigindo login/controle de acesso ou plataforma externa) ou **presenciais** (turmas/datas que impactam agenda/local)?
+  2. **Onde serão cobrados:** pelo **nosso checkout Stripe** ou por **plataforma externa** (Hotmart, Kiwify, Eduzz, etc., apenas linkada no site)?
+  3. **Cupons:** se passarem pelo nosso checkout, os **cupons de influencers (Fase 3)** também valerão para cursos ou só para serviços de barbearia?
+  4. **Impacto arquitetural na Fase 2 (ortogonalidade sem overengineering):** hoje `payments.service_id` na Spec 01 (`bloco-06`) referencia diretamente `services(id)` e cursos não consomem horário de atendimento na agenda. Se cursos forem cobrados pelo nosso Stripe, vale decidir antes da Fase 2.2 se mantemos `service_id` agora e evoluímos depois ou se já deixamos o vínculo preparado de forma simples.
 
 ---
 
