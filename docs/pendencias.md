@@ -76,19 +76,19 @@ git grep -n "TODO(" backend/
 
 ### 2. Duplicidade intencional do catálogo de serviços e preços
 - **Tipo:** Arquitetura / Segurança (temporariamente duplicado)
-- **Status:** `Parcialmente decidido` (arquitetura fechada em `GET /services`; aguardando tabela de preços oficiais via Pedro Dias)
+- **Status:** `Resolvido na arquitetura — catálogo 100% dinâmico via CRUD Admin` (09/12/2026)
 - **Onde está:**
   - Backend: `DEFAULT_SERVICES_SEED` em [`backend/src/config/database.ts`](../backend/src/config/database.ts) (`// TODO(fase-2)`)
   - Frontend: [`frontend/src/data/servicesData.ts`](../frontend/src/data/servicesData.ts) e opções hardcoded do `<select>` em [`frontend/src/components/Contact.tsx`](../frontend/src/components/Contact.tsx)
-- **O que falta:** Pedro Dias confirmou que o frontend vai consumir `GET /services` (fonte única no backend). Porém, o seed atual tem apenas 6 serviços provisórios; o catálogo real tem **18 serviços** (ver item `#3`). PH já enviou a foto da tabela de preços para Pedro Dias — falta repassar os preços oficiais para atualizarmos o seed/banco (Sobrancelha e Bigode citados em R\$ 5 cada).
+- **Decisão fechada (`ADR-05`):** o catálogo **não** será hardcoded em produção nem depende de tabela fixa de preços para desenvolver o backend. O `seed` serve apenas como massa de exemplo local/testes; o PH gerencia serviços, preços (`price_cents`) e durações (`duration_minutes`) livremente via **CRUD Admin** (`services`), enquanto `payment_items` preserva snapshots imutáveis das vendas passadas. Falta apenas o frontend apagar `servicesData.ts` e consumir `GET /services`.
 
-### 3. Durações dos serviços (`duration_minutes`) — Tabela Oficial Recebida
-- **Tipo:** Regra de Negócio / Seed
-- **Status:** `Durações definidas — aguardando atualização do seed junto aos preços (#2)` (09/12/2026)
+### 3. Durações dos serviços (`duration_minutes`) — Referência de Domínio
+- **Tipo:** Referência de Domínio (dinâmico via CRUD Admin — `ADR-05`)
+- **Status:** `Resolvido na arquitetura` (09/12/2026 — valores não são hardcoded; servem de referência para o motor orientado a serviços)
 - **Onde está:**
   - Backend: `DEFAULT_SERVICES_SEED` em [`backend/src/config/database.ts`](../backend/src/config/database.ts) (`// TODO(fase-4)`)
   - Spec: [`docs/backend/specs/00-backend-base.md`](./backend/specs/00-backend-base.md)
-- **Tabela oficial de durações confirmada (18 serviços):**
+- **Referência real de durações levantada na reunião (18 serviços — de 3 min a 8h, cadastráveis/editáveis pelo PH no Admin):**
   - `Dedoliss`: **180 min** (3h)
   - `Dreadlock`: **300 min** (5h)
   - `Locs`: **180 min** (3h)
@@ -129,8 +129,8 @@ Status dos itens que fecham a Spec [`docs/backend/specs/01-payment-gateway/`](./
 ### 6. Meios de Pagamento, Parcelamento e Expiração
 - **Status:** `Decidido — Spec Bloco 2 fechada` (09/12/2026)
 - **Decisão fechada:**
-  - **Pix + Cartão de Crédito** em `BRL` (mínimo R\$ 0,50), ambos controláveis por env (`STRIPE_ENABLE_CARD=true`, `STRIPE_ENABLE_PIX=true`).
-  - **Parcelamento:** já suportado programaticamente via `STRIPE_ENABLE_INSTALLMENTS=false` + `STRIPE_INSTALLMENTS_MIN_AMOUNT_CENTS=10000` (R\$ 100) usando `payment_method_options.card.installments.enabled` — basta ligar a flag quando PH validar as taxas da Stripe Brasil, sem bloquear a Fase 2.2.
+  - **Pix + Cartão de Crédito** em `BRL` (mínimo R\$ 0,50), começando configuráveis via `.env` na Fase 2.2 (`STRIPE_ENABLE_CARD=true`, `STRIPE_ENABLE_PIX=true`) e evoluindo para edição direta pelo PH em `store_settings` (`ADR-05`).
+  - **Parcelamento:** já suportado programaticamente via `STRIPE_ENABLE_INSTALLMENTS=false` + `STRIPE_INSTALLMENTS_MIN_AMOUNT_CENTS=10000` (R\$ 100) usando `payment_method_options.card.installments.enabled` — ligável sem alterar código (e editável via `store_settings` no Admin).
   - Expiração padrão: **30 minutos** (`expires_at`).
 
 ### 7. Dados do Cliente, Carrinho (1 vs múltiplos serviços), Idempotência & LGPD
@@ -203,17 +203,15 @@ Status dos itens que fecham a Spec [`docs/backend/specs/01-payment-gateway/`](./
   5. **Gestão:** gerenciados no painel único do cliente.
 
 ### 16. Regras do Motor de Agendamento (Fase 4)
-- **Status:** `Definido na arquitetura — aguardando preços oficiais (#2) e lead time padrão` (09/12/2026)
+- **Status:** `Definido na arquitetura — pronto para Spec 03-booking-engine.md` (09/12/2026)
 - **Já confirmado:**
   1. **Equipe:** profissional único no MVP (**Pedro Henrique / PH**).
   2. **Local de atendimento:** ~**90% fixo na casa do PH** (barbearia) e ~10% domicílio; decidido **não** destacar domicílio no site (negociado via WhatsApp — não exige endereço obrigatório em todo agendamento).
-  3. **Modelo de agenda (orientado a serviços):** o PH abre suas janelas de disponibilidade no Admin e o motor **fatia automaticamente os horários livres** com base na duração do(s) serviço(s) escolhido(s) (ver tabela oficial das 18 durações no item `#3`, de 3 min a 8h).
-  4. **Janela futura:** **30 dias** à frente.
-  5. **Cancelamento & estorno:** **reembolso total** com **>= 3 dias de antecedência**; após esse prazo, sem devolução.
-  6. **Fora do MVP:** fila de espera / taxa de R\$ 25 (cancelou → vaga apenas reabre) e promoções semanais recorrentes (bloqueio manual de dias no Admin).
-  7. **Notificações:** **e-mail** no lançamento (notificando **PH e cliente**); **WhatsApp Business** e Meta/Instagram adiados para fase posterior.
-- **Ainda pendente antes da Spec `03-booking-engine.md`:**
-  1. **Antecedência mínima no mesmo dia (`min_booking_lead_time_minutes`):** recomendada configuração simples no Admin (ex.: 2h/3h ou "apenas dia seguinte") para impedir reserva de serviço longo minutos antes da janela abrir.
+  3. **Modelo de agenda (orientado a serviços & orientado a dados — `ADR-05`):** o PH cadastra serviços/preços/durações dinamicamente no Admin, abre suas janelas de disponibilidade e o motor **fatia automaticamente os horários livres** usando a soma das durações dos serviços escolhidos.
+  4. **Parâmetros dinâmicos em `store_settings` (editáveis no Admin, sem hardcode):** janela futura (default `30` dias), antecedência mínima no mesmo dia (`min_booking_lead_time_minutes`), passo da grade (`slot_step_minutes`), respiro (`buffer_minutes`) e prazo mínimo de cancelamento com reembolso total (`cancellation_min_days`, default `3`).
+  5. **Fora do MVP (movidos para [`docs/incubadora.md`](./incubadora.md)):** fila de espera / taxa de R\$ 25 (cancelou → vaga apenas reabre) e promoções semanais recorrentes (bloqueio manual de dias no Admin).
+  6. **Notificações:** **e-mail** no lançamento (notificando **PH e cliente**); **WhatsApp Business** e Meta/Instagram adiados para fase posterior.
+- **Único ajuste inicial para o lançamento:** confirmar com o PH qual valor padrão inicial ele prefere em `min_booking_lead_time_minutes` (sem bloquear desenvolvimento).
 
 ### 17. Fronteira de Responsabilidade: Nosso Backend ↔ CMS (`DiassDev` / Pedro Dias)
 - **Status:** `Aberto` (reunião 09/12/2026 — Pedro Dias ainda não escolheu qual CMS usar)
