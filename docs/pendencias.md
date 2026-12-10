@@ -186,7 +186,7 @@ Status dos itens que fecham a Spec [`docs/backend/specs/01-payment-gateway/`](./
   3. Adaptar sintaxe SQL (`?` → `$1`, `MAX(a, b)` → `GREATEST(a, b)`), sem alterar regras de negócio no `PaymentService`.
 
 ### 14. Nota operacional para a Fase 2.2: `STRIPE_WEBHOOK_SECRET` local (`whsec_`)
-- **Status:** `Planejado` (Ao criar `backend/.env.example` da Fase 2.2)
+- **Status:** `Resolvido` (10/12/2026 — aviso incluído em [`backend/.env.example`](../backend/.env.example) e [`backend/README.md`](../backend/README.md))
 - **O que é:** documentar explicitamente no `backend/.env.example` que o comando `stripe listen --forward-to ...` da **Stripe CLI** gera um `whsec_` local próprio, diferente do segredo do Dashboard da Stripe (evita erro `400` de assinatura no primeiro teste local).
 
 ---
@@ -239,4 +239,5 @@ Status dos itens que fecham a Spec [`docs/backend/specs/01-payment-gateway/`](./
 | **#7** | `serviceIds[]` + `payment_items`, nome/e-mail/telefone, `Idempotency-Key` e LGPD | 09/12/2026 | [`bloco-03`](./backend/specs/01-payment-gateway/bloco-03-input-lgpd.md) e [`bloco-08`](./backend/specs/01-payment-gateway/bloco-08-http-contracts-env.md) |
 | **#8** | Endpoint Admin `POST /payments/:id/refund` (`202`/`200`) e conta sandbox EyeCode | 09/12/2026 | [`bloco-05-refund-admin.md`](./backend/specs/01-payment-gateway/bloco-05-refund-admin.md) |
 | **#9** | Cupom de 100% — Caminho A (`is_free = 1`) confirmado pelo PH | 09/12/2026 | [`bloco-06-database-model.md`](./backend/specs/01-payment-gateway/bloco-06-database-model.md) |
+| **#14** | Aviso do `whsec_` local da Stripe CLI documentado no `.env.example` e README | 10/12/2026 | [`backend/.env.example`](../backend/.env.example) |
 | **#18** | Cursos presenciais fora do backend do MVP (landing separada → WhatsApp) | 09/12/2026 | [`docs/incubadora.md`](./incubadora.md) |

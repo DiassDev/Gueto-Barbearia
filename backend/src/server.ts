@@ -1,9 +1,11 @@
+import "dotenv/config";
 import { createApp } from "./app.ts";
 import { checkDatabaseHealth, createDatabase } from "./config/database.ts";
-import { env } from "./config/env.ts";
+import { loadEnv } from "./config/env.ts";
 import { createServiceRepository } from "./repositories/service.repository.ts";
 
 // Composition Root: única camada que conecta infraestrutura (SQLite) às rotas HTTP.
+const env = loadEnv();
 const db = createDatabase(env.dbPath);
 const serviceRepository = createServiceRepository(db);
 

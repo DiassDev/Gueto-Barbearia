@@ -18,11 +18,17 @@ API responsável pelo catálogo oficial de serviços, gateway de pagamento (Stri
 ```bash
 cd backend
 npm install
-cp .env.example .env   # opcional: todos os valores já têm padrão seguro para dev local
+cp .env.example .env   # obrigatório a partir da Fase 2
 npm run dev
 ```
 
 O servidor sobe em `http://localhost:3333` (configurável via `PORT` no `.env`).
+
+### Variáveis de ambiente
+- **Obrigatórias no boot:** `STRIPE_SECRET_KEY` (`sk_test_...` / `sk_live_...`) e `STRIPE_WEBHOOK_SECRET` (`whsec_...`). Sem elas, o servidor **não sobe** (`loadEnv()` em `src/config/env.ts` falha com mensagem clara).
+- **Stripe CLI local:** `stripe listen --forward-to http://localhost:3333/payments/webhook` gera um `whsec_` **próprio**, diferente do segredo do Dashboard.
+- **`ADMIN_API_KEY`:** opcional; vazia mantém `POST /payments/:id/refund` desativado (`503`).
+- Tabela completa e validações: seção 5 de [`bloco-08-http-contracts-env.md`](../docs/backend/specs/01-payment-gateway/bloco-08-http-contracts-env.md) e comentários em [`.env.example`](./.env.example).
 
 ### Scripts úteis
 - `npm run dev` — inicia o servidor com reload automático (`node --watch`).
