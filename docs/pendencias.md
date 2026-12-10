@@ -36,92 +36,122 @@ git grep -n "TODO(" backend/
 - **Intervalo de horários (`#16`):** em discussão com o Peaga hoje para definir grade/deslocamento.
 - **Roadmap & arquitetura (`#15`, `#17`, `#18`):** foco em **cursos**, **sistema de cupons** e **pagamento no site**, com arquitetura **simples, modular e ortogonal** no backend e apoio de um **CMS** para partes do site *(disparou os itens #17 e #18 para alinhar fronteiras)*.
 
+### 09/12/2026 — Reunião Geral (201 min — Transcrição Auditada: Pedro Dias/`DiassDev`, Kauê Loreno & Pedro Henrique/`PH`)
+> **Papéis alinhados:** **EyeCode** (agência de software: Pedro Dias + Kauê Loreno) desenvolve o sistema; **Gueto Barbearia** (Pedro Henrique/`PH` fundador e barbeiro + Pedro Dias sócio oficial) é o cliente. *(Nota: "Lidiane", citada nos resumos automáticos, é de outro projeto — TCC/Libras — e não faz parte do Gueto.)*
+
+- **Prazos fechados:** entrega do **site completo** (agenda, cupons, painel admin, pagamentos) para **terça-feira, 15/12/2026**; **landing page do curso** assumida por Pedro Dias para **segunda-feira, 14/12/2026** (com folga eventual até 20/12).
+- **Domínio & Infra (`#17`, deploy):** `gueto.com.br` estava indisponível; Pedro Dias vai registrar **`guetobarbearia.com.br`** (~R\$ 40/ano). Hospedagem e banco de dados em **contas próprias do cliente** (política da EyeCode: equipe faz deploy e transfere acesso). Pedido de **modelagem mínima de BD (ER)** na documentação.
+- **Checkout & Pagamentos (`#1`, `#2`, `#5`, `#6`, `#8`, `#9`):**
+  - **Stripe Checkout** (página hospedada) + **URLs padrão** da Spec aprovados por Pedro Dias (`#5`).
+  - **Camada abstrata (`PaymentProvider`)** mantida para permitir troca futura de gateway.
+  - **Meios:** **Pix + Cartão de Crédito**, com opção configurável para **desabilitar cartão** caso PH considere as taxas altas; **parcelamento** (> R\$ 100 / por produto) em aberto para pesquisa técnica/financeira (`#6`).
+  - **Cupom de 100% (`#9`):** confirmado **Caminho A (`is_free = 1`)** pelo PH.
+  - **Dados do cliente (`#7`):** `customerName`, `customerEmail` e `customerPhone` (WhatsApp) **obrigatórios** no checkout; minimização LGPD na rota pública `GET /payments/:id`.
+  - **Reembolso & Conta Stripe (`#8`):** regra comercial de **reembolso total** para cancelamento com **>= 3 dias de antecedência** (após isso, sem devolução); **endpoint Admin `POST /payments/:id/refund`** confirmado; desenvolvimento/testes com **conta sandbox da EyeCode** (Kauê/Pedro) migrando depois para conta oficial do PH.
+- **Catálogo & 18 Durações (`#1`, `#2`, `#3`):**
+  - Pedro Dias confirmou apagar `frontend/src/data/` (`servicesData.ts`), consumir tudo de **`GET /services`** e adotar IDs ASCII (`trancas`).
+  - **18 serviços e durações reais mapeados** (ver item `#3`); PH já enviou a foto da tabela de preços para Pedro Dias (aguardando repasse dos valores oficiais para Kauê; Sobrancelha e Bigode citados em R\$ 5 cada).
+- **Agenda, Atendimento & Notificações (`#4`, `#16`):**
+  - **Local:** ~**90% fixo na casa do PH** (transformada em barbearia) e ~**10% domicílio**; decidido **não** dar destaque a domicílio no site (negociado no WhatsApp — **não** exige endereço obrigatório em todo agendamento).
+  - **Modelo de agenda:** evoluiu na reunião de horários fechados para **agendamento orientado a serviços** (pega janelas livres cadastradas pelo PH no Admin e fatia automaticamente conforme a duração do serviço selecionado — 1 cliente/dia nos serviços longos de 3h–8h, até 2/dia em corte/manutenção).
+  - **Notificações:** **e-mail** no lançamento (notificando PH e cliente); WhatsApp Business (~R\$ 0,35/msg) e Meta/Instagram adiados.
+  - **Fora do MVP:** fila de espera / taxa de R\$ 25 para furar fila (cancelou → vaga apenas reabre) e promoções semanais recorrentes (bloqueio manual no Admin).
+- **Cupons (`#15`):** **somente percentual** (PH rejeitou valor fixo/misto; na prática usa >= 10%, sem teto rígido); restrições por **serviço**, **dia da semana**, **1ª visita**, **influenciadores** e **cupom de indicação (referral)**; cupons limitados **retornam ao estoque** em caso de estorno; comissões financeiras só no futuro (2–3 anos; hoje permuta), com estrutura preparada no painel.
+- **CMS (`#17`):** Pedro Dias ainda não escolheu qual CMS usar, mas deseja centralizar serviços, preços, fotos, depoimentos, agenda e cupons num painel único.
+- **Cursos (`#18`):** curso **presencial**; landing page em subpágina/subdomínio de `guetobarbearia.com.br` com formulário simples (**nome, e-mail, idade**) encaminhando para WhatsApp do PH; venda online futura só em plataforma externa.
+
 ---
 
 ## Grupo A — Catálogo, Dados Provisórios & Integração Frontend ↔ Backend
 
 ### 1. Slug de "Tranças" divergente (`trancas` no Backend vs `tranças` no Frontend)
 - **Tipo:** Integração / Contrato
-- **Status:** `Aberto` (aguardando integração Frontend ↔ Backend)
+- **Status:** `Decidido — aguardando execução no Frontend` (reunião 09/12/2026)
 - **Onde está:**
   - Backend: [`backend/src/config/database.ts`](../backend/src/config/database.ts) (`id: "trancas"`, `slug: "trancas"`)
   - Frontend: [`frontend/src/data/servicesData.ts`](../frontend/src/data/servicesData.ts) (`EXTRA_SERVICES.locks.id = "tranças"`)
   - Documentação: [`backend/README.md`](../backend/README.md) e [`docs/backend/specs/00-backend-base.md`](./backend/specs/00-backend-base.md)
-- **O que é:** no frontend, o serviço "Tranças" foi cadastrado com `id: "tranças"` (com cedilha, e sob a chave `locks` no objeto `EXTRA_SERVICES`). No backend, normalizamos para `trancas` (ASCII puro, sem cedilha).
-- **Por que é importante decidir/alinhar:** URLs, parâmetros de rota e metadados da Stripe devem usar identificadores ASCII limpos. Se na integração o frontend enviar `serviceId: "tranças"` no `POST /payments/checkout`, o backend não encontrará o serviço e retornará erro (`404`/`400`). Quando o frontend passar a consumir `GET /services`, esse problema desaparece automaticamente — ou o `DiassDev` ajusta o ID no front.
+- **Decisão fechada:** Pedro Dias (`DiassDev`) confirmou que vai apagar `frontend/src/data/` (`servicesData.ts`), passar a consumir `GET /services` e adotar IDs ASCII limpos (`trancas`). Item fecha definitivamente após a integração Frontend ↔ Backend.
 
 ### 2. Duplicidade intencional do catálogo de serviços e preços
 - **Tipo:** Arquitetura / Segurança (temporariamente duplicado)
-- **Status:** `Aberto` (aguardando confirmação de preços oficiais + futura integração do front)
+- **Status:** `Parcialmente decidido` (arquitetura fechada em `GET /services`; aguardando tabela de preços oficiais via Pedro Dias)
 - **Onde está:**
   - Backend: `DEFAULT_SERVICES_SEED` em [`backend/src/config/database.ts`](../backend/src/config/database.ts) (`// TODO(fase-2)`)
   - Frontend: [`frontend/src/data/servicesData.ts`](../frontend/src/data/servicesData.ts) e opções hardcoded do `<select>` em [`frontend/src/components/Contact.tsx`](../frontend/src/components/Contact.tsx)
-- **O que é:** os 6 serviços (`Cortes de Cabelo` R\$ 50, `Manutenção` R\$ 40, `Dreads` R\$ 120, `Locs` R\$ 100, `Tranças` R\$ 110, `Braids` R\$ 130) estão copiados no seed do backend em centavos (`price_cents`).
-- **Por que é importante decidir/alinhar:**
-  1. **Segurança:** na hora de gerar o pagamento na Stripe, o backend **nunca** pode aceitar o valor enviado pelo navegador (um usuário mal-intencionado poderia alterar o preço para R\$ 1,00 no DevTools). O frontend envia apenas o `serviceId`, e o backend busca o preço oficial no banco.
-  2. **Sincronia:** precisamos confirmar com o dono da barbearia se esses 6 valores são os preços reais de lançamento. E na integração, o frontend deve passar a ler `GET /services` em vez de manter duas listas manuais.
+- **O que falta:** Pedro Dias confirmou que o frontend vai consumir `GET /services` (fonte única no backend). Porém, o seed atual tem apenas 6 serviços provisórios; o catálogo real tem **18 serviços** (ver item `#3`). PH já enviou a foto da tabela de preços para Pedro Dias — falta repassar os preços oficiais para atualizarmos o seed/banco (Sobrancelha e Bigode citados em R\$ 5 cada).
 
-### 3. Durações dos serviços (`duration_minutes`) são estimativas provisórias
-- **Tipo:** Placeholder de Regra de Negócio
-- **Status:** `Aberto` (obrigatório definir antes da Fase 4)
+### 3. Durações dos serviços (`duration_minutes`) — Tabela Oficial Recebida
+- **Tipo:** Regra de Negócio / Seed
+- **Status:** `Durações definidas — aguardando atualização do seed junto aos preços (#2)` (09/12/2026)
 - **Onde está:**
   - Backend: `DEFAULT_SERVICES_SEED` em [`backend/src/config/database.ts`](../backend/src/config/database.ts) (`// TODO(fase-4)`)
   - Spec: [`docs/backend/specs/00-backend-base.md`](./backend/specs/00-backend-base.md)
-- **O que é:** preenchemos `duration_minutes` com valores iniciais estimados (`Cortes de Cabelo`: 45 min, `Manutenção`: 30 min, `Dreads`: 120 min, `Locs`: 90 min, `Tranças`: 90 min, `Braids`: 120 min).
-- **Por que é importante decidir:** o Motor de Agendamento (Fase 4) usa a duração exata de cada serviço para bloquear a agenda e calcular os horários livres seguintes. Se "Dreads" levar 4 horas na vida real e estiver cadastrado como 2 horas (`120`), o sistema vai permitir outro cliente marcar por cima do atendimento.
+- **Tabela oficial de durações confirmada (18 serviços):**
+  - `Dedoliss`: **180 min** (3h)
+  - `Dreadlock`: **300 min** (5h)
+  - `Locs`: **180 min** (3h)
+  - `Two Strand`: **360 min** (6h)
+  - `Twist`: **360 min** (6h)
+  - `Twist enraizada`: **120 min** (2h)
+  - `Twist 3 mechas`: **300 min** (5h)
+  - `Twist 4 mechas`: **300 min** (5h)
+  - `Barrel (completo)`: **300 min** (5h)
+  - `Barrel (solto)`: **180 min** (3h)
+  - `Box braids`: **480 min** (8h)
+  - `Boho braids`: **480 min** (8h)
+  - `Nagô`: **180 min** (3h)
+  - `Meia nagô`: **180 min** (3h)
+  - `Nagô lateral`: **60 min** (1h)
+  - `Corte`: **25 min**
+  - `Sobrancelha`: **3 min**
+  - `Bigode / barba / cavanhaque`: **5 min**
 
 ### 4. Placeholders observados no Frontend (apenas informativo — área do `DiassDev`)
 - **Tipo:** Placeholder de Conteúdo / UX (não alteramos `frontend/` pelo backend)
 - **Status:** `Aberto` (alinhar com `DiassDev`)
 - **Onde está:**
-  - [`frontend/src/components/Contact.tsx`](../frontend/src/components/Contact.tsx): WhatsApp placeholder `+55 (11) 99999-9999`, link do Google Maps apontando para `Rua Augusta 1234, São Paulo` enquanto o texto exibe `Volta Redonda, RJ` (e o Peaga atualmente atende **a domicílio**, sem espaço físico fixo).
-  - [`frontend/src/data/servicesData.ts`](../frontend/src/data/servicesData.ts): descrições `"Lorem Ipsum"` em `Locs` e `Tranças`.
-- **Por que é importante:** quando integrarmos o checkout e a tela de confirmação pós-pagamento (ou redirecionamento para WhatsApp oficial da barbearia), o número de WhatsApp, área de cobertura e endereço (ou indicação de atendimento a domicílio) precisam refletir a operação real.
+  - [`frontend/src/components/Contact.tsx`](../frontend/src/components/Contact.tsx): WhatsApp placeholder `+55 (11) 99999-9999`, link do Google Maps apontando para `Rua Augusta 1234, São Paulo` enquanto o texto exibe `Volta Redonda, RJ` (PH atende **~90% na própria residência** como barbearia fixa e ~10% a domicílio via WhatsApp).
+  - [`frontend/src/data/servicesData.ts`](../frontend/src/data/servicesData.ts): será removido por `DiassDev` ao integrar `GET /services`.
+- **Por que é importante:** atualizar WhatsApp oficial do PH e localização real de Volta Redonda/RJ antes do lançamento de 15/12/2026.
 
 ---
 
-## Grupo B — Gateway de Pagamento / Stripe (Fase 2 — Aguardando Cliente / `DiassDev`)
+## Grupo B — Gateway de Pagamento / Stripe (Fase 2 — Spec `01-payment-gateway`)
 
-Estes itens travam o fechamento final da Spec [`docs/backend/specs/01-payment-gateway/`](./backend/specs/01-payment-gateway/README.md):
+Status dos itens que fecham a Spec [`docs/backend/specs/01-payment-gateway/`](./backend/specs/01-payment-gateway/README.md):
 
 ### 5. Modelo de Checkout (`Stripe Checkout` vs `PaymentIntent / Elements`) + URLs de retorno
-- **Status:** `Aberto` (Bloco 1 da Fase 2.1)
-- **O que precisa decidir:** se o cliente aceita ser redirecionado para a página hospedada oficial da Stripe (`Stripe Checkout` — mais rápido, seguro, já coleta CPF pro Pix e lida com 3DS) ou exige formulário de cartão embutido no site (`Elements`), e quais serão as rotas de `SUCCESS_URL` e `CANCEL_URL` no frontend.
-- **Por que é importante:** muda completamente o contrato da API (`checkoutUrl` vs `clientSecret`), o trabalho necessário no frontend e o fluxo de retorno do usuário.
+- **Status:** `Decidido — Spec Bloco 1 fechada` (reunião 09/12/2026)
+- **Decisão fechada:** **Stripe Checkout** (página hospedada oficial) + URLs padrão da Spec (`/agendamento/sucesso?payment_id=...` e `/agendamento/cancelado`), aprovados por Pedro Dias (`DiassDev`).
 
 ### 6. Meios de Pagamento, Parcelamento e Expiração
-- **Status:** `Aberto` (Bloco 2 da Fase 2.1)
-- **O que precisa decidir:**
-  - Aceitar só **Cartão de Crédito**, ou **Cartão + Pix**?
-  - Haverá **parcelamento** no cartão ou somente à vista?
-  - Tempo de expiração da sessão/QR Code (Stripe Checkout exige no mínimo **30 minutos**, padrão escolhido para não segurar horário à toa).
-- **Por que é importante:** Pix na Stripe exige conta habilitada (`pix_payments`), moeda `BRL`, coleta de CPF/CNPJ e fluxo assíncrono no webhook (`async_payment_succeeded` / `async_payment_failed`).
+- **Status:** `Quase fechado — aguardando definição de parcelamento` (Bloco 2 da Fase 2.1)
+- **Já decidido:**
+  - Aceitar **Pix + Cartão de Crédito** em `BRL` (mínimo R\$ 0,50).
+  - **Cartão de Crédito configurável/desativável** por flag/env caso PH considere as taxas da Stripe altas.
+  - Expiração padrão técnica da Spec: **30 minutos** (`expires_at`, mínimo permitido pela Stripe — não houve objeção na call; confirmar se mantém).
+- **Único ponto pendente:** **parcelamento no cartão** (PH quer avaliar acima de R\$ 100 com taxa / configurável por produto — confirmar se o lançamento de 15/12 sai **somente à vista**).
 
-### 7. Dados do Cliente & Carrinho (1 serviço vs múltiplos)
-- **Status:** `Aberto` (Bloco 3 da Fase 2.1)
-- **O que precisa decidir:**
-  - Hoje o formulário do frontend pede apenas `Nome`. Para Stripe e contato de confirmação, vamos exigir **E-mail** e/ou **WhatsApp/Telefone**?
-  - Como o Peaga atende **a domicílio** (item #16), o **endereço de atendimento** do cliente entra apenas na Fase 4 (`bookings`, com coleta na etapa de agendamento) ou a Fase 2 já vai ao ar antes e precisará coletá-lo no checkout?
-  - O cliente agenda sempre **1 serviço por pagamento** ou pode combinar vários (ex.: Corte + Manutenção)?
-  - O que `GET /payments/:id` devolve para a tela de retorno sem expor PII desnecessária (LGPD).
-- **Por que é importante:** impacta validação de entrada em `POST /payments/checkout`, schema/campos obrigatórios e envio de recibo pela Stripe.
+### 7. Dados do Cliente, Carrinho (1 vs múltiplos serviços), Idempotência & LGPD
+- **Status:** `Quase fechado — aguardando decisão final de serviceIds[] vs. combos` (Bloco 3 da Fase 2.1)
+- **Já decidido:**
+  - **Dados obrigatórios no checkout:** `customerName`, `customerEmail` e **`customerPhone` (WhatsApp)** obrigatórios.
+  - **Idempotência:** header HTTP `Idempotency-Key` (padrão Stripe) + `request_hash` no backend para impedir cobrança dupla em duplo clique.
+  - **LGPD:** `GET /payments/:id` (rota pública de retorno) devolve apenas dados mínimos de confirmação (`id`, `status`, `finalAmountCents`, `isFree`, serviços e `paidAt`), sem expor e-mail/telefone/PII; CPF do Pix e cartão ficam exclusivamente na página hospedada da Stripe.
+  - **Endereço de domicílio:** fora do fluxo obrigatório do site (atendimento é ~90% fixo na casa do PH; domicílio negociado via WhatsApp).
+- **Único ponto pendente:** confirmar **`serviceIds: string[]` + tabela `payment_items`** *(recomendação técnica forte para o catálogo de 18 serviços combináveis)* vs. `serviceId` único + combos manuais.
 
 ### 8. Reembolso pelo Sistema (`POST /payments/:id/refund`) & Conta Stripe
-- **Status:** `Aberto` (Bloco 5 da Fase 2.1)
-- **O que precisa decidir:**
-  - O reembolso será feito apenas manualmente pelo dono no painel da Stripe, ou haverá um endpoint administrativo (`POST /payments/:id/refund`) protegido por API Key / autenticação? *(Nota: com a confirmação de que o Peaga terá uma **página Admin** para montar a agenda — item #16 — vale definir uma autenticação Admin unificada para Agenda, Cupons e eventual Reembolso.)*
-  - Reembolso apenas total ou também parcial?
-  - Qual conta Stripe será usada para o **Modo Teste** (conta oficial do dono da barbearia ou conta sandbox de dev por enquanto)?
-- **Por que é importante:** define se criamos rota admin autenticada agora na Fase 2 e garante que os testes com a **Stripe CLI** rodem na conta certa.
+- **Status:** `Decidido — Spec Bloco 5 fechada` (09/12/2026)
+- **Decisão fechada:**
+  - **Endpoint Admin `POST /payments/:id/refund`** protegido por autenticação Admin (criado na Fase 2).
+  - **Escopo:** **reembolso total** (regra comercial: cancelamento com >= 3 dias de antecedência gera estorno total; após isso, sem devolução; reembolso parcial fora do escopo).
+  - **Conta Stripe:** iniciar testes/desenvolvimento em **conta sandbox da EyeCode** (Kauê/Pedro) e migrar depois para conta oficial do PH com orientação da equipe.
 
 ### 9. Cupom de 100% / Pagamento Gratuito (`is_free = 1`)
-- **Status:** `Aberto` (Decisão provisória adotada: **Caminho A** — validar com `DiassDev` e dono da barbearia)
-- **Por que existe essa decisão:** pela documentação oficial da Stripe, o valor mínimo de cobrança em `BRL` para Cartão e Pix é **R\$ 0,50 (`50` centavos)** — e a janela do `expires_at` no Stripe Checkout varia de **30 minutos** a **24 horas**. Portanto, não existe cobrança de R\$ 0,00 na Stripe, o que impacta diretamente a estrutura da tabela `payments` e o fluxo do checkout.
-- **Os 2 caminhos possíveis:**
-  - **Caminho A *(selecionado provisoriamente no Bloco 6)*:** permite cupom de 100%. Quando `final_amount_cents === 0`, o backend **não chama a Stripe** — grava direto `is_free = 1`, `status = 'paid'` e consome o cupom em transação única no banco. Valores entre R\$ 0,01 e R\$ 0,49 são rejeitados (`422`), e valores >= R\$ 0,50 seguem para a Stripe normalmente.
-  - **Caminho B *(alternativa mais simples)*:** a barbearia proíbe cupom de 100% no site (ex.: exige que o valor final seja sempre >= R\$ 0,50 ou limita desconto máximo a 90%), e cortesias gratuitas são agendadas manualmente pelo WhatsApp. Nesse caso, remove-se `is_free` e todo agendamento passa pela Stripe.
-- **O que o `DiassDev` / cliente precisa confirmar:** se a barbearia vai trabalhar com cupons de 100% no site (mantém Caminho A) ou se todo cupom terá piso mínimo pago (muda para Caminho B antes de congelar a Spec `01-payment-gateway`).
-- **Nota sobre `idempotency_key` + `request_hash` (Bloco 3 + Bloco 6):** no Caminho A (e contra duplo clique no checkout pago), `payments` terá `idempotency_key TEXT UNIQUE` + `request_hash TEXT`. Semântica: reenvio com mesma chave e mesmo payload devolve o pagamento já criado; mesma chave com payload diferente (`service_id` ou cupom divergente) retorna `422`. Falta confirmar no Bloco 3 a origem da chave pelo frontend (header `Idempotency-Key` como padrão recomendado).
+- **Status:** `Decidido — Caminho A confirmado` (reunião 09/12/2026)
+- **Decisão fechada:** PH confirmou uso de **cupons de 100%** no site. Mantido **Caminho A (`is_free = 1`)** no Bloco 6: quando `final_amount_cents === 0`, o backend não chama a Stripe (cujo mínimo em `BRL` é R\$ 0,50) e grava `is_free = 1`, `status = 'paid'` atomicamente no banco com proteção via `idempotency_key` + `request_hash`. Valores entre R\$ 0,01 e R\$ 0,49 são rejeitados (`422`).
 
 ---
 
@@ -164,49 +194,40 @@ Estes itens travam o fechamento final da Spec [`docs/backend/specs/01-payment-ga
 ## Grupo D — Descoberta de Negócio para Fases 3 e 4 (Aguardando Cliente / `DiassDev`)
 
 ### 15. Regras do Motor de Cupons / Influencers (Fase 3)
-- **Status:** `Aberto` (perguntas enviadas para `DiassDev` validar com a barbearia)
-- **O que precisa definir antes da Spec `02-coupons.md`:**
-  1. **Tipos de desconto e limites:** `%`, valor fixo em reais ou ambos; teto máximo em R\$ para cupons `%`; valor mínimo de serviço para cupom fixo (ex.: não zerar ou achatar `Manutenção` de R\$ 40).
-  2. **Cupom de 100% vs. piso mínimo (`>= R$ 0,50`):** conectado ao item #9 deste documento.
-  3. **Regras contra abuso & elegibilidade:** confirmação de 1 cupom por agendamento; restrição opcional por **serviço** (e se futuros **cursos** do item #18 entram ou não) e por **dia da semana** (ex.: só Ter–Qui); uso exclusivo de **1ª visita** vs. recorrente; limite por cliente (e como identificar: e-mail/WhatsApp/CPF); limite total de usos e validade.
-  4. **Ciclo de uso em abandono/reembolso:** se pagamento com cupom limitado expirar ou for reembolsado, o saldo do cupom é devolvido?
-  5. **Comissionamento & relatórios:** 1 código vs. múltiplos códigos por influencer; cálculo de comissão (% fixa ou por influencer, sobre valor cheio ou líquido); métricas e filtros do relatório.
-  6. **Gestão operacional:** quem cadastra/pausa cupons (na mesma página Admin da agenda do Peaga ou via API/CMS — alinhar com itens #16 e #17).
+- **Status:** `Definido na reunião (09/12/2026) — pronto para Spec 02-coupons.md`
+- **Regras acordadas:**
+  1. **Tipo:** **somente percentual** (PH rejeitou valor fixo/misto; na prática usa >= 10% até 100%, sem teto rígido em código). Cupom de 100% confirmado (`Caminho A`, item `#9`).
+  2. **Elegibilidade & restrições:** restrição opcional por **serviço**, **dia da semana**, **1ª visita**, **influenciadores** e **cupom de indicação (referral)** onde quem indica ganha benefício quando o indicado fecha.
+  3. **Cupons limitados & estorno:** se o cliente cancelar e solicitar reembolso, o uso do cupom **retorna ao estoque** (disponível para o próximo cliente).
+  4. **Comissionamento:** no lançamento, parceiros recebem benefícios diretos/permuta (comissão financeira só em 2–3 anos); porém o banco/painel já nasce com estrutura preparada para ativar comissões (`%` ou fixo) no futuro.
+  5. **Gestão:** gerenciados no painel único do cliente.
 
 ### 16. Regras do Motor de Agendamento (Fase 4)
-- **Status:** `Em andamento` (primeiras respostas recebidas via Scooby em 09/12/2026; aguardando conversa com Peaga sobre intervalos, domicílio e cancelamento)
-- **Já confirmado com Scooby (09/12/2026):**
-  1. **Equipe:** profissional único no MVP — apenas o **Peaga** atende (sem seleção de barbeiro por enquanto).
-  2. **Local de atendimento:** **a domicílio** (atualmente não possui espaço físico fixo; está juntando capital para abrir o próprio ponto no futuro).
-  3. **Agenda dinâmica montada no Admin (em vez de grade fixa):** como o Peaga tem uma *side hustle* e horários flexíveis sem padrão fixo, ele mesmo **declara os horários disponíveis na página Admin**, e o frontend exibe para o cliente apenas o que ele abriu (o que também resolve folgas, bloqueios manuais e meses já fechados como dezembro).
-  4. **Janela futura:** **30 dias** à frente confirmados.
-- **O que ainda precisa definir antes da Spec `03-booking-engine.md` (incluindo pontos novos do modelo a domicílio):**
-  1. **Intervalo & formato da agenda Admin:** (Scooby informou que discutirão hoje com o Peaga) o Peaga prefere declarar **janelas abertas** (ex.: *"14h às 19h"* e o sistema fatia automaticamente pela duração + intervalo) ou **horários exatos**? Qual o tempo de **deslocamento/respiro** entre atendimentos a domicílio?
-  2. **Duração real dos 6 serviços:** obrigatório confirmar os minutos exatos de cada serviço (item #3).
-  3. **Endereço do cliente & área de cobertura (domicílio):** o endereço completo do cliente (rua, número, bairro, complemento/referência) precisa ser coletado já no site durante o agendamento/checkout (impacta Bloco 3 / Fase 4)? Existe **área de atendimento limitada** (ex.: apenas Volta Redonda/bairros específicos) e **taxa de deslocamento** (ou já está embutida no preço)?
-  4. **Antecedência mínima no mesmo dia:** quanto tempo antes o cliente pode reservar (ex.: 2h, 4h ou só até o dia anterior, considerando deslocamento até a casa do cliente)?
-  5. **Cancelamento, remarcação & no-show:** prazo mínimo para cancelar/remarcar com estorno e regra para falta / cliente não atender no endereço combinado.
-  6. **Acesso Admin & notificações:** confirmação de autenticação simples para a página Admin do Peaga (que unificará agenda + cupons + eventuais reembolsos) e se precisa de aviso automático no WhatsApp/e-mail além da tela.
+- **Status:** `Definido na arquitetura — aguardando preços oficiais (#2) e lead time padrão` (09/12/2026)
+- **Já confirmado:**
+  1. **Equipe:** profissional único no MVP (**Pedro Henrique / PH**).
+  2. **Local de atendimento:** ~**90% fixo na casa do PH** (barbearia) e ~10% domicílio; decidido **não** destacar domicílio no site (negociado via WhatsApp — não exige endereço obrigatório em todo agendamento).
+  3. **Modelo de agenda (orientado a serviços):** o PH abre suas janelas de disponibilidade no Admin e o motor **fatia automaticamente os horários livres** com base na duração do(s) serviço(s) escolhido(s) (ver tabela oficial das 18 durações no item `#3`, de 3 min a 8h).
+  4. **Janela futura:** **30 dias** à frente.
+  5. **Cancelamento & estorno:** **reembolso total** com **>= 3 dias de antecedência**; após esse prazo, sem devolução.
+  6. **Fora do MVP:** fila de espera / taxa de R\$ 25 (cancelou → vaga apenas reabre) e promoções semanais recorrentes (bloqueio manual de dias no Admin).
+  7. **Notificações:** **e-mail** no lançamento (notificando **PH e cliente**); **WhatsApp Business** e Meta/Instagram adiados para fase posterior.
+- **Ainda pendente antes da Spec `03-booking-engine.md`:**
+  1. **Antecedência mínima no mesmo dia (`min_booking_lead_time_minutes`):** recomendada configuração simples no Admin (ex.: 2h/3h ou "apenas dia seguinte") para impedir reserva de serviço longo minutos antes da janela abrir.
 
-### 17. Fronteira de Responsabilidade: Nosso Backend ↔ CMS (`DiassDev` / Scooby)
-- **Status:** `Aberto` (descoberta nova em 09/12/2026 — Scooby mencionou uso de CMS)
-- **O que é:** Scooby informou que pretende usar um **CMS** para cuidar de parte do site em constante evolução, mantendo modularidade/ortogonalidade no backend.
-- **O que precisa alinhar antes de integrar:**
-  1. **Qual CMS será usado?** (ex.: Sanity, Strapi, Directus, Payload, Contentful, etc.)
-  2. **Onde mora o Admin do Peaga?** A *"página admin"* onde o Peaga monta a agenda (e eventualmente gerencia serviços/cupons) será uma tela própria no frontend falando com o **nosso backend**, ou o Scooby pretende usar o próprio painel do **CMS** para isso? *(Se o CMS gerir agenda ou catálogo, nosso backend precisará ler/sincronizar com o CMS sem gerar conflito.)*
-  3. **Divisão clara de responsabilidades (Fonte Única da Verdade):**
-     - **CMS (Editorial/Visual):** textos, fotos, portfólio, depoimentos, seções institucionais, descrições de serviços/cursos.
-     - **Nosso Backend (Transacional/Financeiro):** preços oficiais em centavos (`price_cents`), pagamentos Stripe + webhooks, cupons/comissões, motor de agendamento e agenda Admin do Peaga.
-  4. **Atenção crítica com preços:** se o CMS também cadastrar serviços/preços, o backend nunca pode confiar no preço vindo do navegador — precisamos definir se o preço oficial fica no nosso banco ou se o backend consulta/sincroniza o CMS *server-to-server*.
+### 17. Fronteira de Responsabilidade: Nosso Backend ↔ CMS (`DiassDev` / Pedro Dias)
+- **Status:** `Aberto` (reunião 09/12/2026 — Pedro Dias ainda não escolheu qual CMS usar)
+- **O que ficou registrado na call:** Pedro Dias ainda não definiu a ferramenta de CMS, mas deseja centralizar no painel único (por UX) **serviços, preços, fotos, depoimentos, conteúdo editorial, agenda e cupons**.
+- **O que precisa alinhar antes da integração:**
+  1. **Qual CMS será usado?** (ex.: Sanity, Strapi, Directus, Payload, etc.)
+  2. **Onde mora o banco transacional:** manter claro que **pagamentos, webhooks, reservas de agenda, estoque de cupons e validação de preços** são responsabilidade do **nosso Backend**, evitando conflito de duas fontes de verdade (ou definindo sincronização *server-to-server* caso o CMS edite preços/serviços).
 
 ### 18. Expansão Futura: Venda de Cursos (Impacto em Pagamentos & Cupons)
-- **Status:** `Aberto` (descoberta nova em 09/12/2026 — Peaga pretende lançar cursos)
-- **O que é:** Peaga planeja lançar **cursos** no site além dos serviços de barbearia.
-- **O que precisa alinhar (mesmo que Cursos fique para uma Fase 5):**
-  1. **Formato & entrega:** os cursos serão **online** (gravados/área de membros, exigindo login/controle de acesso ou plataforma externa) ou **presenciais** (turmas/datas que impactam agenda/local)?
-  2. **Onde serão cobrados:** pelo **nosso checkout Stripe** ou por **plataforma externa** (Hotmart, Kiwify, Eduzz, etc., apenas linkada no site)?
-  3. **Cupons:** se passarem pelo nosso checkout, os **cupons de influencers (Fase 3)** também valerão para cursos ou só para serviços de barbearia?
-  4. **Impacto arquitetural na Fase 2 (ortogonalidade sem overengineering):** hoje `payments.service_id` na Spec 01 (`bloco-06`) referencia diretamente `services(id)` e cursos não consomem horário de atendimento na agenda. Se cursos forem cobrados pelo nosso Stripe, vale decidir antes da Fase 2.2 se mantemos `service_id` agora e evoluímos depois ou se já deixamos o vínculo preparado de forma simples.
+- **Status:** `Resolvido para o MVP (fora do backend inicial — reunião 09/12/2026)`
+- **O que ficou definido:**
+  1. **Formato:** curso **presencial**.
+  2. **Fluxo:** landing page de inscrição em subpágina/subdomínio de `guetobarbearia.com.br` (entregue separadamente por Pedro Dias até 14/12 ou 20/12) com formulário simples (**nome, e-mail, idade**) encaminhando para o **WhatsApp do PH**; eventual venda online futura apenas em **plataforma externa terceirizada**.
+  3. **Impacto no backend:** **zero acoplamento** nas Fases 2, 3 e 4.
 
 ---
 
