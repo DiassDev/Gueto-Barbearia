@@ -31,9 +31,9 @@
 - **Origem:** reunião 09/12/2026 (~90% fixo na residência do PH, ~10% domicílio negociado no WhatsApp).
 - **Ideia:** se o PH decidir escalar atendimentos a domicílio no futuro, adicionar seleção de modalidade (fixo vs. domicílio), coleta de endereço completo e cálculo automático de taxa de deslocamento por distância/bairro (estilo Uber/99).
 
-## 6. Expansão para Espaço Físico Próprio & Múltiplos Profissionais
-- **Origem:** plano do PH para 2027 (sair da Guarda e abrir espaço físico próprio).
-- **Ideia:** evoluir o motor de agendamento de profissional único (`PH`) para múltiplos profissionais (`barbers` / `barber_id`), especialidades por serviço e agendas paralelas.
+## 6. Expansão para Ponto Comercial Próprio & Múltiplos Profissionais
+- **Origem:** plano do PH para 2027 (hoje ~90% dos atendimentos já ocorrem em local fixo na própria residência dele; a meta futura é sair da Guarda e expandir para um ponto comercial próprio fora de casa).
+- **Ideia:** evoluir o motor de agendamento de profissional único (`PH`) para múltiplos profissionais (`barbers` / `barber_id`), especialidades por serviço, agendas paralelas e permissões multi-role no Admin.
 
 ## 7. Parcelamento por Produto no Dashboard
 - **Origem:** reunião 09/12/2026 (Pedro Dias + PH).
