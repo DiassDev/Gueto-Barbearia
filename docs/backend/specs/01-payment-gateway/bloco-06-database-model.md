@@ -112,16 +112,11 @@ CREATE INDEX IF NOT EXISTS idx_payment_items_service_id ON payment_items(service
 - **Snapshot de totais:** `original_amount_cents` (= soma dos `unit_price_cents`), `discount_cents` e `final_amount_cents` são gravados na criação e nunca recalculados a partir de `services`.
 - **UUID antes da Stripe:** o registro `pending` nasce antes de `stripe.checkout.sessions.create`, enviando `payment.id` como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id` para reconciliação caso ocorra queda ou `charge.refunded` chegue antes do `completed`.
 - **Falha antes da Stripe:** se a chamada à Stripe falhar, o pagamento vai para `failed` com `failure_reason = 'stripe_session_creation_failed'` (transição local, sem webhook).
-- **Idempotência de criação:** se a mesma `idempotency_key` chegar novamente (`INSERT OR IGNORE` com `changes === 0` → relê registro existente):
-  - `request_hash` diferente (`serviceId` ou cupom divergente) → retorna **`422 Unprocessable Entity`**.
-  - Mesmo `request_hash` com `status = 'pending'` e `checkout_url IS NULL` (requisição concorrente ainda aguardando a Stripe) → retorna **`409 Conflict`** (`Retry-After: 2`).
-  - Mesmo `request_hash` com `status = 'failed'` → retorna **`502 Bad Gateway`** (exige nova chave para nova tentativa).
-  - Mesmo `request_hash` com `status = 'expired'` → retorna **`410 Gone`** (sessão expirou; exige nova chave).
-  - Mesmo `request_hash` com `status = 'pending'` (com `checkout_url`) ou `paid` (`is_free = 1`) → devolve o pagamento já existente, sem criar nova sessão.
+- **Idempotência de criação:** quando `Idempotency-Key` está ausente, `idempotency_key` e `request_hash` são ambos `NULL`. Quando presente e `INSERT OR IGNORE` retorna `changes === 0`, relê o registro pela `idempotency_key` e aplica a **matriz completa dos 6 estados** definida em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md#matriz-completa-de-replay-de-idempotency-key-todos-os-6-status--fonte-única) (`422` em `request_hash` divergente, `409` em `pending` sem `checkout_url` ou já `refunded`/`partially_refunded`, `502` em `failed`, `410` em `expired`, `200` em `pending` com `checkout_url` ou `paid`).
 - **Limites da Stripe:**
-  - `expires_at`: usar **30 minutos** (mínimo aceito pela Stripe, que varia de 30 min a 24 h).
+  - `expires_at`: constante nomeada `CHECKOUT_EXPIRATION_MINUTES = 30` (dentro da faixa Stripe 30 min–24 h).
   - Mínimo em `BRL`: constante `STRIPE_MIN_AMOUNT_CENTS = 50` (R\$ 0,50 para Cartão/Pix), validada no `PaymentService` (não como `CHECK` no banco).
-- **`updated_at`:** atualizado exclusivamente pelo repositório em todo `UPDATE` (sem triggers).
+- **`paid_at` e `updated_at`:** `updated_at` é atualizado pelo repositório em todo `UPDATE`; `paid_at` é gravado com `nowIso` em `createFreePayment` e via `COALESCE(paid_at, ?)` (usando `nowIso` do relógio do servidor) em toda transição para `paid` no `applyWebhookTransition`.
 
 ---
 
@@ -167,10 +162,10 @@ Executa uma única transação atômica: `BEGIN IMMEDIATE` → `INSERT OR IGNORE
 ### Regras do Fluxo Gratuito (`createFreePayment` privado no `PaymentService`)
 - Mantém um único `if (finalAmountCents === 0)` explícito no `PaymentService` delegando para `createFreePayment(...)` (sem abstração artificial de `FreePaymentProvider`).
 - Executa em **transação única**:
-  1. `INSERT INTO payments` com `is_free = 1`, `status = 'paid'`, `final_amount_cents = 0`, `stripe_* = NULL`, `expires_at = NULL`, `idempotency_key` e `request_hash`.
+  1. `INSERT INTO payments` com `is_free = 1`, `status = 'paid'`, `final_amount_cents = 0`, `paid_at = nowIso`, `stripe_* = NULL`, `expires_at = NULL`, `idempotency_key` e `request_hash` (ambos `NULL` se não houver header) + `INSERT INTO payment_items`.
   2. Consumo do cupom (incremento de uso validando limite na Fase 3) na mesma transação.
   3. Em erro → `ROLLBACK` completo.
-- A resposta não retorna `checkout_url`.
+- A resposta devolve `checkoutUrl: null` e `expiresAt: null` (ver [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md#response-body-201-created-em-nova-criação-200-ok-em-replay-válido)).
 - Pagamento gratuito nunca recebe webhook da Stripe: se algum evento resolver para ele, resultado é `ignored` (`200`), `needs_review = 1`, `review_reason = 'free_payment_received_webhook'` e `[ALERT]`.
 - Pagamento gratuito não possui cobrança na Stripe; o endpoint Admin `POST /payments/:id/refund` aplica estorno lógico (`status = 'refunded'`, `refunded_amount_cents = 0`) para liberar agenda e devolver o uso do cupom ao estoque.
 - O desconto aplicado é limitado a `original_amount_cents` antes de calcular `final_amount_cents`.

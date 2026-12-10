@@ -19,13 +19,9 @@
 3. **Cupom de 100% (`is_free = 1`, Caminho A):**
    - Confirmado pelo PH: quando `final_amount_cents === 0`, o backend cria pagamento gratuito (`status = 'paid'`, `is_free = 1`) atomicamente junto com `payment_items`, sem chamar a Stripe.
 4. **Idempotência na criação (`Idempotency-Key` + `request_hash`):**
-   - Header HTTP **`Idempotency-Key`** (opcional no MVP se ausente, obrigatório/recomendado no frontend como UUID por tentativa de pagamento — mesmo padrão oficial da Stripe).
-   - `request_hash` = SHA-256 canônico sobre `{ serviceIds: [...serviceIds].sort(), couponCode, customerEmail }` (normalizado em lowercase/trim).
-   - Reenvio com a mesma chave + mesmo `request_hash` → retorna o pagamento já existente (`200`/`201`, ou `409`/`410`/`502` conforme estado no Bloco 6).
-   - Reenvio com a mesma chave + `request_hash` diferente → retorna **`422 Unprocessable Entity`**.
+   - Header HTTP **`Idempotency-Key`** (opcional no MVP; fortemente recomendado no frontend como UUID por tentativa — padrão oficial da Stripe).
+   - Se o header estiver **ausente**, o backend grava `idempotency_key = NULL` e `request_hash = NULL` (sem checagem de replay). Se presente, calcula `request_hash` (SHA-256 canônico sobre `{ serviceIds: [...serviceIds].sort(), couponCode, customerEmail }`) e segue a matriz completa de 6 estados definida em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md#matriz-completa-de-replay-de-idempotency-key-todos-os-6-status--fonte-única).
 5. **LGPD & Minimização de Dados (`GET /payments/:id`):**
-   - Como `GET /payments/:id` é acessado pela tela de retorno (`/agendamento/sucesso?payment_id=...`) sem login, **não** expõe PII (`customerEmail`, `customerPhone` ou dados pessoais completos).
-   - Retorna apenas o mínimo para confirmação visual:
-     - `id`, `status`, `isFree`, `currency`, `originalAmountCents`, `discountCents`, `finalAmountCents`, `refundedAmountCents`, `paidAt`, `expiresAt`, `createdAt`
-     - `items`: `Array<{ serviceId, serviceName, unitPriceCents, durationMinutes }>`
+   - Como `GET /payments/:id` é acessado pela tela de retorno (`/agendamento/sucesso?payment_id=...`) sem login, **não** expõe PII (`customerName`, `customerEmail`, `customerPhone`).
+   - Contrato JSON exato (em `camelCase` na raiz) e validações detalhadas de entrada ficam centralizados em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md).
    - CPF (Pix) e dados de cartão são coletados exclusivamente na página hospedada da Stripe (nunca trafegam nem são persistidos no nosso banco).

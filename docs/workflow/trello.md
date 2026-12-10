@@ -102,7 +102,7 @@ Estes são os cards iniciais derivados do [backend-plan.md](../backend/backend-p
 2. **[Fase 1] Setup base do Backend (Express + TS + SQLite)** — Labels: `Infra / Setup`
    - Inicializar `backend/`, conexão SQLite, tabela e seed dos 6 serviços, `GET /health` + primeiro teste `node:test`.
 3. **[Fase 2.1] Spec da Gateway de Pagamento (Stripe)** — Labels: `Gateway / Stripe`, `Docs / Spec`
-   - Escrever e aprovar `docs/backend/specs/01-payment-gateway.md`.
+   - Escrever e aprovar `docs/backend/specs/01-payment-gateway/` (blocos atômicos 1–8).
 4. **[Fase 2.2] Implementar Gateway de Pagamento (Stripe)** — Labels: `Gateway / Stripe`
    - `POST /payments/checkout`, `POST /payments/webhook` (assinatura + idempotência), `GET /payments/:id`, `POST /payments/:id/refund`.
 5. **[Fase 2.3] Testes da Gateway (node:test + Stripe CLI)** — Labels: `Gateway / Stripe`

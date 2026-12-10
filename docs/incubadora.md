@@ -44,5 +44,5 @@
 - **Ideia:** se o PH evoluir dos cursos presenciais (landing page → WhatsApp) para cursos online próprios (ou integração com Hotmart/Kiwify via webhooks), adicionar módulo dedicado sem acoplar à tabela de serviços de barbearia.
 
 ## 9. Escala de Infraestrutura & Multi-Gateway
-- **PostgreSQL (`pg`) + Migrações Versionadas:** migração planejada a partir do `node:sqlite` seguindo `ADR-03` e o checklist em [`docs/pendencias.md` #12 e #13](./pendencias.md#12-versionamento-de-migrações-de-banco-pragma-user_version--schema_migrations).
+- **PostgreSQL (`pg`) + Migrações Versionadas:** migração planejada a partir do `node:sqlite` seguindo `ADR-03` e o checklist em [`docs/pendencias.md` #12](./pendencias.md#12-versionamento-de-migrações-de-banco-pragma-user_version--schema_migrations) e [#13](./pendencias.md#13-migração-futura-de-sqlite-nodesqlite-para-postgresql-pg).
 - **Segundo Gateway de Pagamento:** graças à interface `PaymentProvider` (Spec 01 — Bloco 7), plugar PagSeguro, Mercado Pago ou Pagar.me no futuro sem alterar regras de negócio do `PaymentService`.

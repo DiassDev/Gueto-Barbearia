@@ -43,10 +43,10 @@ O servidor sobe em `http://localhost:3333` (configurável via `PORT` no `.env`).
 
 ## Nota de Integração para o Frontend
 
-1. **Fonte única de verdade para preços (Segurança):**
-   - Os 6 serviços atualmente presentes em `frontend/src/data/servicesData.ts` também são populados no banco do backend.
-   - Isso é **intencional e obrigatório por segurança**: na hora do pagamento (Stripe), o backend **nunca** confia no preço enviado pelo navegador — ele recebe apenas o `serviceId` e consulta o preço oficial no banco.
-   - Nada quebra no frontend agora. Quando começarmos a integrar, o frontend poderá consumir `GET /services` diretamente e remover os preços hardcoded.
+1. **Fonte única de verdade para preços (Segurança & Catálogo Dinâmico):**
+   - O seed inicial do backend popula dados de exemplo para desenvolvimento local; em produção, o catálogo de serviços, preços e durações é gerenciado dinamicamente pelo painel Admin (`ADR-05`).
+   - Por segurança, na hora do pagamento (Stripe), o backend **nunca** confia no preço enviado pelo navegador — ele recebe apenas o array `serviceIds` (`POST /payments/checkout`) e consulta os preços oficiais no banco (`payment_items` grava o snapshot de cada item).
+   - Na integração, o frontend passará a consumir `GET /services` diretamente e removerá a lista estática em `frontend/src/data/servicesData.ts`.
 2. **Normalização do ID de "Tranças":**
    - Na API, o identificador/slug de **Tranças** foi normalizado para **`trancas`** (sem cedilha, padrão ASCII seguro para URLs, JSON e metadados da Stripe), em vez de `tranças`.
 3. **Valores em centavos:**

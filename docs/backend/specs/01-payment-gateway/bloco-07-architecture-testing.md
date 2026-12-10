@@ -1,6 +1,7 @@
 # Bloco 7 — Arquitetura & Spec-Driven Testing (Gateway Stripe)
 
 - **Status:** `Aprovado (revisado após auditoria)`
+- **Índice:** [`README.md`](./README.md) · **Contratos HTTP:** [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md) · **Pendências:** [`docs/pendencias.md`](../../../pendencias.md)
 
 ---
 
@@ -10,7 +11,7 @@
 HTTP (app.ts: webhook com express.raw ANTES do express.json global → routes + controllers)
   └──▶ PaymentService (orquestra catálogo, idempotência, fluxo grátis vs. Stripe, webhooks)
          ├──▶ ServiceRepository (preço oficial em centavos)
-         ├──▶ PaymentRepository (SQLite síncrono: payments, webhook_events, transações atômicas)
+         ├──▶ PaymentRepository (SQLite síncrono: payments, payment_items, webhook_events, transações atômicas)
          └──▶ PaymentProvider (interface mínima: apenas comunicação externa)
                 └──▶ StripePaymentProvider (único módulo que importa o SDK `stripe`)
 ```
@@ -19,9 +20,9 @@ HTTP (app.ts: webhook com express.raw ANTES do express.json global → routes + 
 - A rota `POST /payments/webhook` **deve** ser registrada **antes** do `app.use(express.json({ limit: "100kb" }))` global, usando `express.raw({ type: "application/json", limit: "100kb" })` para preservar o `Buffer` original exigido pelo `stripe-signature`.
 
 ### Contrato de `PaymentProvider` (`src/providers/payment.provider.ts`)
-- `createCheckoutSession(input)` → recebe `paymentId` (enviado à Stripe como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id`), `items: Array<{ name: string; unitPriceCents: number }>` (ou valor final consolidado com desconto), `finalAmountCents`, `expiresAtUnix`, `successUrl`, `cancelUrl`, `customerEmail`, `enableInstallments`, e retorna `{ sessionId, checkoutUrl }`. Respeita as flags de meios de pagamento configuradas (`enableCard`, `enablePix`).
+- `createCheckoutSession(input)` → recebe `paymentId` (enviado à Stripe como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id`), `items: Array<{ name: string; unitPriceCents: number }>`, `discountCents`, `finalAmountCents`, `expiresAtUnix`, `successUrl`, `cancelUrl`, `customerEmail`, `enableInstallments`, e retorna `{ sessionId, checkoutUrl }`. Regra de `line_items[]` com desconto e flags `enableCard`/`enablePix` definidas em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md).
 - `constructWebhookEvent(rawBody, signature)` → valida `stripe-signature` contra `STRIPE_WEBHOOK_SECRET` e devolve uma **union discriminada** normalizada (`NormalizedWebhookEvent`) sem vazar tipos da SDK da Stripe.
-- `refundPayment(paymentIntentId)` → solicita reembolso total à Stripe (controller responde **`202 Accepted`** para `is_free = 0`); **não** altera `payments.status` localmente — o webhook `charge.refunded` segue como fonte única de verdade. (Para `is_free = 1`, o `PaymentService` executa estorno lógico direto no banco e responde **`200 OK`** sem chamar o provider.)
+- `refundPayment(paymentIntentId, idempotencyKey)` → solicita reembolso total à Stripe enviando `idempotencyKey` (`refund:${payment.id}`) contra duplo clique (controller responde **`202 Accepted`** para `is_free = 0`); **não** altera `payments.status` localmente — o webhook `charge.refunded` segue como fonte única de verdade. (Para `is_free = 1`, o `PaymentService` executa estorno lógico direto no banco e responde **`200 OK`** sem chamar o provider.)
 - **Erros tipados do provider (`PaymentProviderError`):** traduz erros externos da Stripe dentro do `StripePaymentProvider` usando `kind: "unavailable" | "invalid_request" | "invalid_signature"`, evitando que o `PaymentService` importe ou faça `instanceof` em classes da SDK da Stripe.
 
 ### Tipo Normalizado do Webhook (`NormalizedWebhookEvent`)
@@ -82,21 +83,16 @@ export type NormalizedWebhookEvent =
 
 ### Repositório Síncrono (`PaymentRepository`)
 - `PaymentRepository` retorna **`T` síncrono** (não `T | Promise<T>`), porque `node:sqlite` exige transações síncronas (`BEGIN IMMEDIATE` → `COMMIT`) sem `await` intermediário.
-- Na futura migração para PostgreSQL, os retornos migram para `Promise<T>` com uso obrigatório de `no-floating-promises` (ver `ADR-03` e `docs/pendencias.md` #13).
+- Na futura migração para PostgreSQL, os retornos migram para `Promise<T>` com uso obrigatório de `no-floating-promises` (ver `ADR-03` e [`docs/pendencias.md` #13](../../../pendencias.md#13-migração-futura-de-sqlite-nodesqlite-para-postgresql-pg)).
 
 ### Fluxo de Criação (`PaymentService`) & Concorrência
-1. Valida entrada e calcula `request_hash` (SHA-256 canônico dos dados do pedido).
-2. Busca serviço oficial em `ServiceRepository` e calcula `final_amount_cents` garantindo a constante **`STRIPE_MIN_AMOUNT_CENTS`** (`50` centavos em BRL):
+1. Valida entrada (`serviceIds`, `customerName`, `customerEmail`, `customerPhone`, `couponCode` e header `Idempotency-Key`). Se `Idempotency-Key` estiver presente, calcula `request_hash`; se ausente, ambos permanecem `null`.
+2. Busca os serviços oficiais ativos em `ServiceRepository.findByIds(serviceIds)`, soma `original_amount_cents`, resolve desconto via `DiscountResolver` injetável (default `0` na Fase 2.2) e garante a constante **`STRIPE_MIN_AMOUNT_CENTS`** (`50` centavos em BRL):
    - `0 < final < STRIPE_MIN_AMOUNT_CENTS` → retorna **`422 Unprocessable Entity`**.
 3. **Inserção idempotente atômica (evita corrida no `UNIQUE`):**
-   - `final === 0` → delega para método privado `createFreePayment(...)` (`INSERT OR IGNORE` com `is_free = 1`, `status = 'paid'` + consumo do cupom na mesma transação).
-   - `final >= STRIPE_MIN_AMOUNT_CENTS` → tenta `INSERT OR IGNORE` com `status = 'pending'`, `expires_at` = +30 min, `idempotency_key` e `request_hash`.
-   - Se `changes === 0` (conflito na `idempotency_key`, seja por clique repetido ou corrida simultânea): relê o registro existente pela `idempotency_key` e resolve:
-     - `request_hash` diferente → retorna **`422 Unprocessable Entity`**.
-     - `status === 'pending'` e `checkout_url === null` → retorna **`409 Conflict`** (`{ error: "Payment creation in progress" }`, header `Retry-After: 2`).
-     - `status === 'failed'` → retorna **`502 Bad Gateway`** (tentativa anterior falhou; cliente deve iniciar nova tentativa com nova chave), nunca `200` com `checkout_url: null`.
-     - `status === 'expired'` → retorna **`410 Gone`** (sessão expirou; cliente deve iniciar novo checkout com nova chave).
-     - `status === 'pending'` (com `checkout_url`) ou `paid` (`is_free = 1`) → devolve o pagamento existente sem criar nova sessão.
+   - `final === 0` → delega para método privado `createFreePayment(...)` (`INSERT OR IGNORE` com `is_free = 1`, `status = 'paid'`, `paid_at = nowIso` + `payment_items` na mesma transação).
+   - `final >= STRIPE_MIN_AMOUNT_CENTS` → tenta `INSERT OR IGNORE` com `status = 'pending'`, `expires_at` = +`CHECKOUT_EXPIRATION_MINUTES`, `idempotency_key` e `request_hash` + `payment_items` na mesma transação.
+   - Se `changes === 0` (conflito na `idempotency_key`): relê o registro existente e aplica a **matriz completa dos 6 estados** definida em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md#matriz-completa-de-replay-de-idempotency-key-todos-os-6-status--fonte-única).
 4. Quando o registro `pending` é novo: chama `PaymentProvider.createCheckoutSession` passando `payment.id` como `Idempotency-Key` na Stripe → atualiza `stripe_session_id` e `checkout_url`.
 5. **Falha na criação da sessão na Stripe:** grava `status = 'failed'` com `failure_reason = 'stripe_session_creation_failed'` e mapeia `PaymentProviderError.kind`:
    - `"unavailable"` → retorna **`502 Bad Gateway`** (cliente pode tentar novamente).
@@ -123,7 +119,7 @@ Rodados com **`node:test` + SQLite `:memory:` + `FakePaymentProvider`** (sem int
 3. Duplo clique idempotente: mesma `idempotency_key` + mesmo payload devolve o mesmo pagamento sem criar segunda sessão.
 4. Corrida / conflito na inserção de `idempotency_key`: se `checkout_url === null` retorna **`409`** (`Retry-After: 2`); nunca vaza `SQLITE_CONSTRAINT_UNIQUE` como `500`.
 5. Reenvio com mesma `idempotency_key` para pagamento `failed` retorna **`502`** e para `expired` retorna **`410`** (nunca `200` com `checkout_url: null`).
-6. Mesma `idempotency_key` com payload diferente (`serviceId` ou cupom divergente) retorna **`422`**.
+6. Mesma `idempotency_key` com payload diferente (`serviceIds`, `couponCode` ou `customerEmail` divergente) retorna **`422`**; e sem header `Idempotency-Key` grava ambos `NULL` sem violar `CHECK`.
 7. Cupom 100% (`final === 0`): `createFreePayment` cria `paid` com `is_free = 1` e `stripe_* = null`, sem chamar `PaymentProvider`.
 8. Faixa inválida (`0 < final < STRIPE_MIN_AMOUNT_CENTS`): retorna **`422`** (usando a constante, sem número mágico).
 9. Falha do provider na criação: marca `failed` + `failure_reason = 'stripe_session_creation_failed'` (`502` em `"unavailable"`; `500` + log em `"invalid_request"`).

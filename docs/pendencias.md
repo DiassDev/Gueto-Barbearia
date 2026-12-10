@@ -31,7 +31,7 @@ git grep -n "TODO(" backend/
 
 ### 09/12/2026 — Retorno via `Scooby` (Negócio, Agenda & Arquitetura)
 - **Profissional único no MVP (`#16`):** hoje a barbearia conta apenas com o **Peaga** como barbeiro (não há seleção de múltiplos profissionais).
-- **Atendimento a domicílio (`#4`, `#7`, `#16`):** Peaga não possui espaço físico fixo ainda; atende a domicílio enquanto junta capital para abrir um local próprio.
+- **Atendimento a domicílio (`#4`, `#7`, `#16`):** informação inicial de atendimento a domicílio *(corrigida pelo PH na reunião geral abaixo: ~90% já ocorre fixo na própria residência dele e ~10% a domicílio via WhatsApp)*.
 - **Agenda montada no Admin (`#8`, `#15`, `#16`, `#17`):** por ter uma *side hustle* e horários flexíveis sem padrão fixo, o próprio Peaga declara os horários disponíveis na página Admin, e o site exibe apenas o que foi aberto.
 - **Janela futura (`#16`):** confirmada janela de **30 dias** à frente (exemplo: agenda de dezembro já fechada).
 - **Intervalo de horários (`#16`):** em discussão com o Peaga hoje para definir grade/deslocamento.
@@ -124,7 +124,7 @@ Status dos itens que fecham a Spec [`docs/backend/specs/01-payment-gateway/`](./
 
 ### 5. Modelo de Checkout (`Stripe Checkout` vs `PaymentIntent / Elements`) + URLs de retorno
 - **Status:** `Decidido — Spec Bloco 1 fechada` (reunião 09/12/2026)
-- **Decisão fechada:** **Stripe Checkout** (página hospedada oficial) + URLs padrão da Spec (`/agendamento/sucesso?payment_id=...` e `/agendamento/cancelado`), aprovados por Pedro Dias (`DiassDev`).
+- **Decisão fechada:** **Stripe Checkout** (página hospedada oficial) + URLs padrão da Spec (`/agendamento/sucesso?payment_id={PAYMENT_ID}` e `/agendamento/cancelado?payment_id={PAYMENT_ID}`), aprovados por Pedro Dias (`DiassDev`).
 
 ### 6. Meios de Pagamento, Parcelamento e Expiração
 - **Status:** `Decidido — Spec Bloco 2 fechada` (09/12/2026)
@@ -230,4 +230,13 @@ Status dos itens que fecham a Spec [`docs/backend/specs/01-payment-gateway/`](./
 ---
 
 ## Histórico de Itens Resolvidos
-*(Vazio por enquanto — itens concluídos serão movidos para cá com a data e PR correspondente.)*
+
+| Item | Assunto | Data | Referência |
+|---|---|---|---|
+| **#2 e #3** | Catálogo dinâmico via CRUD Admin (`services`) e 18 durações como referência de domínio | 09/12/2026 | `ADR-05` em [`backend-plan.md`](./backend/backend-plan.md) |
+| **#5** | Stripe Checkout hospedado + URLs padrão de retorno | 09/12/2026 | [`bloco-01-checkout-model.md`](./backend/specs/01-payment-gateway/bloco-01-checkout-model.md) |
+| **#6** | Pix + Cartão configurável, parcelamento via env (`>= R$ 100`) e expiração 30 min | 09/12/2026 | [`bloco-02-payment-methods.md`](./backend/specs/01-payment-gateway/bloco-02-payment-methods.md) |
+| **#7** | `serviceIds[]` + `payment_items`, nome/e-mail/telefone, `Idempotency-Key` e LGPD | 09/12/2026 | [`bloco-03`](./backend/specs/01-payment-gateway/bloco-03-input-lgpd.md) e [`bloco-08`](./backend/specs/01-payment-gateway/bloco-08-http-contracts-env.md) |
+| **#8** | Endpoint Admin `POST /payments/:id/refund` (`202`/`200`) e conta sandbox EyeCode | 09/12/2026 | [`bloco-05-refund-admin.md`](./backend/specs/01-payment-gateway/bloco-05-refund-admin.md) |
+| **#9** | Cupom de 100% — Caminho A (`is_free = 1`) confirmado pelo PH | 09/12/2026 | [`bloco-06-database-model.md`](./backend/specs/01-payment-gateway/bloco-06-database-model.md) |
+| **#18** | Cursos presenciais fora do backend do MVP (landing separada → WhatsApp) | 09/12/2026 | [`docs/incubadora.md`](./incubadora.md) |
