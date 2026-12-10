@@ -109,7 +109,8 @@ Tipos SQL padrão compatíveis com PostgreSQL (`TEXT`, `INTEGER` para valores em
 
 - **`services`** — `id`, `slug`, `name`, `price_cents`, `duration_minutes`, `active`
   - Seed provisório da Fase 1 com 6 serviços iniciais (será substituído pela tabela oficial de **18 serviços** do PH — durações de 3 min a 8h já registradas em [`docs/pendencias.md`](../pendencias.md#3-durações-dos-serviços-duration_minutes--tabela-oficial-recebida) — assim que os preços oficiais forem repassados por Pedro Dias).
-- **`payments`** — `id`, `stripe_session_id`, `stripe_payment_intent_id`, `service_id` *(ou tabela normalizada `payment_items` caso confirmemos `serviceIds[]`)*, `coupon_id` *(nullable)*, `is_free`, `original_amount_cents`, `discount_cents`, `final_amount_cents`, `status` (`pending` | `paid` | `failed` | `expired` | `refunded`), `customer_name`, `customer_email`, `customer_phone`, `created_at`, `updated_at`
+- **`payments`** — `id`, `coupon_id` *(nullable)*, `is_free`, `stripe_session_id`, `stripe_payment_intent_id`, `original_amount_cents`, `discount_cents`, `final_amount_cents`, `refunded_amount_cents`, `status`, `customer_name`, `customer_email`, `customer_phone`, `paid_at`, `expires_at`, `created_at`, `updated_at`
+- **`payment_items`** — `id`, `payment_id`, `service_id`, `service_name_snapshot`, `unit_price_cents`, `duration_minutes_snapshot`, `created_at` *(normalizado na 3ª FN para múltiplos serviços e métricas)*
 - *(Fases seguintes)* **`coupons`** (somente percentual `%`, restrições por serviço/dia/1ª visita/influencer/indicação, validade, limite de usos com retorno ao estoque em reembolso e estrutura futura de comissão) e **`bookings`** (agendamento orientado a serviços com fatiamento automático de janelas abertas no Admin, `payment_id`, regra de cancelamento >= 3 dias e notificação por e-mail).
 - *(Documentação)* **Modelagem ER completa** será consolidada na documentação de arquitetura/specs conforme alinhado na reunião de 09/12/2026.
 
@@ -130,14 +131,14 @@ Sem TDD rígido e sem acumular dívida técnica pro final: cada fase entrega seu
 - [x] **Fase 0 — Higiene do Repo & Docs Base:** criar `.gitignore` na raiz, abrir branch `feat/backend-setup` e versionar `docs/`.
 - [x] **Fase 1 — Base do Backend:** inicializar `backend/` (Node + TS + Express + SQLite + seed dos 6 serviços + `GET /health` + `GET /services` + testes com `node:test`).
 - [ ] **Fase 2 — Gateway de Pagamento (Stripe):**
-  - **2.1 Spec:** escrever e aprovar `docs/backend/specs/01-payment-gateway/` (em blocos atômicos).
+  - [x] **2.1 Spec:** escrever e aprovar `docs/backend/specs/01-payment-gateway/` (todos os 7 blocos atômicos fechados e auditados).
     - [x] **Bloco 1 — Modelo de Checkout:** [`bloco-01-checkout-model.md`](./specs/01-payment-gateway/bloco-01-checkout-model.md) *(aprovado — Stripe Checkout hospedado + URLs padrão)*.
-    - [ ] **Bloco 2 — Meios de Pagamento:** [`bloco-02-payment-methods.md`](./specs/01-payment-gateway/bloco-02-payment-methods.md) *(quase fechado — Pix + Cartão configurável e 30 min; falta parcelamento)*.
-    - [ ] **Bloco 3 — Contrato de Entrada & LGPD:** [`bloco-03-input-lgpd.md`](./specs/01-payment-gateway/bloco-03-input-lgpd.md) *(quase fechado — nome/e-mail/telefone, `Idempotency-Key` e LGPD; falta confirmar `serviceIds[]` vs. `serviceId`)*.
+    - [x] **Bloco 2 — Meios de Pagamento:** [`bloco-02-payment-methods.md`](./specs/01-payment-gateway/bloco-02-payment-methods.md) *(aprovado — Pix + Cartão configurável, parcelamento via env >= R\$ 100 e 30 min)*.
+    - [x] **Bloco 3 — Contrato de Entrada & LGPD:** [`bloco-03-input-lgpd.md`](./specs/01-payment-gateway/bloco-03-input-lgpd.md) *(aprovado — `serviceIds[]`, nome/e-mail/telefone, `Idempotency-Key` e LGPD)*.
     - [x] **Bloco 4 — Ciclo de Vida, Webhooks & Idempotência:** [`bloco-04-lifecycle-webhooks.md`](./specs/01-payment-gateway/bloco-04-lifecycle-webhooks.md) *(aprovado)*.
-    - [x] **Bloco 5 — Reembolso & Autenticação Admin:** [`bloco-05-refund-admin.md`](./specs/01-payment-gateway/bloco-05-refund-admin.md) *(aprovado — endpoint admin `POST /payments/:id/refund` total + sandbox EyeCode)*.
-    - [x] **Bloco 6 — Modelagem de Banco (`payments` + `webhook_events`):** [`bloco-06-database-model.md`](./specs/01-payment-gateway/bloco-06-database-model.md) *(aprovado — Caminho A cupom 100% confirmado; pode ganhar `payment_items` se Bloco 3 confirmar `serviceIds[]`)*.
-    - [x] **Bloco 7 — Arquitetura & Spec-Driven Testing:** [`bloco-07-architecture-testing.md`](./specs/01-payment-gateway/bloco-07-architecture-testing.md) *(aprovado e auditado — `PaymentProvider` tipado, `PaymentRepository` síncrono, 25 casos de teste + Stripe CLI)*.
+    - [x] **Bloco 5 — Reembolso & Autenticação Admin:** [`bloco-05-refund-admin.md`](./specs/01-payment-gateway/bloco-05-refund-admin.md) *(aprovado — endpoint admin `POST /payments/:id/refund` + sandbox EyeCode)*.
+    - [x] **Bloco 6 — Modelagem de Banco (`payments`, `payment_items` & `webhook_events`):** [`bloco-06-database-model.md`](./specs/01-payment-gateway/bloco-06-database-model.md) *(aprovado v3 — normalizado com `payment_items` + Caminho A cupom 100%)*.
+    - [x] **Bloco 7 — Arquitetura & Spec-Driven Testing:** [`bloco-07-architecture-testing.md`](./specs/01-payment-gateway/bloco-07-architecture-testing.md) *(aprovado — `PaymentProvider` tipado, `PaymentRepository` síncrono, 28 casos de teste + Stripe CLI)*.
   - **2.2 Implementação:** `POST /payments/checkout`, `POST /payments/webhook` (assinatura `stripe-signature` + `express.raw` + idempotência), `GET /payments/:id` e `POST /payments/:id/refund`.
   - **2.3 Testes:** bateria automatizada (`node:test`) cobrindo os critérios da Spec + teste ponta a ponta com **Stripe CLI**.
 - [ ] **Fase 3 — Motor de Cupons (Influencers & Indicação):** Spec (`02-coupons.md`) → implementação (somente percentual, restrições por serviço/dia/1ª visita/indicação, retorno ao estoque em reembolso, estrutura futura de comissão) → testes (`node:test`).

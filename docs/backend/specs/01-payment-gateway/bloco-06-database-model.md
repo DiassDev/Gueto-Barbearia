@@ -1,6 +1,6 @@
-# Bloco 6 — Modelagem de Banco (`payments` + `webhook_events`)
+# Bloco 6 — Modelagem de Banco (`payments`, `payment_items` & `webhook_events`)
 
-- **Status:** `Aprovado (revisado após auditoria)` *(Caminho A provisório para cupom 100% — ver [`docs/pendencias.md` #9](../../../pendencias.md#9-cupom-de-100--pagamento-gratuito-is_free--1))*
+- **Status:** `Aprovado (v3 — normalizado com payment_items + Caminho A confirmado)` *(ver [`docs/pendencias.md` #7 e #9](../../../pendencias.md#9-cupom-de-100--pagamento-gratuito-is_free--1))*
 
 ---
 
@@ -18,18 +18,17 @@ PRAGMA busy_timeout = 5000;   -- evita SQLITE_BUSY quando dois webhooks chegam j
 
 ---
 
-## 2. Tabela `payments`
+## 2. Tabelas `payments` & `payment_items`
 
-> **Nota de migração SQLite:** o SQLite não suporta adicionar coluna `UNIQUE` via `ALTER TABLE`. Como ainda não estamos em produção, incluir `idempotency_key` e `request_hash` diretamente no `CREATE TABLE` abaixo.
+> **Nota de migração SQLite:** o SQLite não suporta adicionar coluna `UNIQUE` via `ALTER TABLE`. Como ainda não estamos em produção, incluir `idempotency_key` e `request_hash` diretamente no `CREATE TABLE` abaixo. Os itens do pedido ficam normalizados em `payment_items` (3ª Forma Normal) com snapshot de nome, preço e duração.
 
 ```sql
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,                                  -- UUID gerado pelo backend ANTES de chamar a Stripe
-  service_id TEXT NOT NULL REFERENCES services(id),     -- referência informativa (preço real fica em snapshot abaixo)
   coupon_id TEXT,                                       -- FK adicionada na Fase 3 (Cupons)
 
   idempotency_key TEXT UNIQUE,                          -- evita duplicidade em duplo clique no checkout (NULL permitido para múltiplos registros internos)
-  request_hash TEXT,                                    -- SHA-256 do payload relevante; mesma chave + hash diferente retorna 422
+  request_hash TEXT,                                    -- SHA-256 canônico do payload relevante; mesma chave + hash diferente retorna 422
 
   stripe_session_id TEXT UNIQUE,                        -- NULL em pagamento gratuito ou antes de criar a session
   stripe_payment_intent_id TEXT UNIQUE,                 -- preenchido no completed/async_succeeded; usado pelo charge.refunded
@@ -59,8 +58,10 @@ CREATE TABLE IF NOT EXISTS payments (
        'refund_exceeds_amount')),
 
   customer_name  TEXT NOT NULL,
-  customer_email TEXT,                                  -- definir obrigatoriedade no Bloco 3
+  customer_email TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
   checkout_url   TEXT,                                  -- expira junto com a session; não reutilizar após 'expired'
+  paid_at        TEXT,                                  -- ISO-8601 UTC preenchido ao transitar para 'paid'
   expires_at     TEXT,                                  -- ISO-8601 UTC; NULL em pagamento gratuito
   created_at     TEXT NOT NULL,
   updated_at     TEXT NOT NULL,
@@ -69,9 +70,10 @@ CREATE TABLE IF NOT EXISTS payments (
   CHECK (final_amount_cents = original_amount_cents - discount_cents),
   CHECK (refunded_amount_cents <= final_amount_cents),
 
-  -- Pagamento gratuito (cupom 100%): valor zero, já pago, sem vínculo com a Stripe
+  -- Pagamento gratuito (cupom 100%): valor zero, já pago (ou estornado logicamente via Admin), sem vínculo com a Stripe
   CHECK (
-    (is_free = 1 AND final_amount_cents = 0 AND status = 'paid'
+    (is_free = 1 AND final_amount_cents = 0 AND refunded_amount_cents = 0
+       AND status IN ('paid', 'refunded')
        AND stripe_session_id IS NULL AND stripe_payment_intent_id IS NULL)
     OR
     (is_free = 0 AND final_amount_cents > 0)
@@ -87,14 +89,27 @@ CREATE TABLE IF NOT EXISTS payments (
   )
 );
 
+CREATE TABLE IF NOT EXISTS payment_items (
+  id TEXT PRIMARY KEY,
+  payment_id TEXT NOT NULL REFERENCES payments(id) ON DELETE CASCADE,
+  service_id TEXT NOT NULL REFERENCES services(id),
+  service_name_snapshot TEXT NOT NULL,
+  unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents > 0),
+  duration_minutes_snapshot INTEGER NOT NULL CHECK (duration_minutes_snapshot > 0),
+  created_at TEXT NOT NULL,
+  UNIQUE (payment_id, service_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
 CREATE INDEX IF NOT EXISTS idx_payments_needs_review ON payments(needs_review) WHERE needs_review = 1;
 CREATE INDEX IF NOT EXISTS idx_payments_pending_expires ON payments(status, expires_at) WHERE status = 'pending';
-CREATE INDEX IF NOT EXISTS idx_payments_service_id ON payments(service_id);
+CREATE INDEX IF NOT EXISTS idx_payment_items_payment_id ON payment_items(payment_id);
+CREATE INDEX IF NOT EXISTS idx_payment_items_service_id ON payment_items(service_id);
 ```
 
 ### Notas de Projeto
-- **Snapshot de preço:** `original_amount_cents`, `discount_cents` e `final_amount_cents` são gravados na criação e nunca recalculados a partir de `services`.
+- **Snapshot normalizado (`payment_items`):** `payments` e seus registros filhos em `payment_items` são inseridos sempre na mesma transação (`BEGIN IMMEDIATE ... COMMIT`). `unit_price_cents`, `service_name_snapshot` e `duration_minutes_snapshot` ficam congelados no momento da compra, protegendo histórico financeiro e métricas mesmo quando o catálogo mudar.
+- **Snapshot de totais:** `original_amount_cents` (= soma dos `unit_price_cents`), `discount_cents` e `final_amount_cents` são gravados na criação e nunca recalculados a partir de `services`.
 - **UUID antes da Stripe:** o registro `pending` nasce antes de `stripe.checkout.sessions.create`, enviando `payment.id` como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id` para reconciliação caso ocorra queda ou `charge.refunded` chegue antes do `completed`.
 - **Falha antes da Stripe:** se a chamada à Stripe falhar, o pagamento vai para `failed` com `failure_reason = 'stripe_session_creation_failed'` (transição local, sem webhook).
 - **Idempotência de criação:** se a mesma `idempotency_key` chegar novamente (`INSERT OR IGNORE` com `changes === 0` → relê registro existente):
@@ -141,7 +156,7 @@ Executa uma única transação atômica: `BEGIN IMMEDIATE` → `INSERT OR IGNORE
 
 ---
 
-## 5. Cupom de 100% (Fluxo Gratuito — Caminho A Provisório)
+## 5. Cupom de 100% (Fluxo Gratuito — Caminho A Confirmado)
 
 | Valor final (`final_amount_cents`) | Comportamento |
 |---|---|
@@ -157,7 +172,7 @@ Executa uma única transação atômica: `BEGIN IMMEDIATE` → `INSERT OR IGNORE
   3. Em erro → `ROLLBACK` completo.
 - A resposta não retorna `checkout_url`.
 - Pagamento gratuito nunca recebe webhook da Stripe: se algum evento resolver para ele, resultado é `ignored` (`200`), `needs_review = 1`, `review_reason = 'free_payment_received_webhook'` e `[ALERT]`.
-- Pagamento gratuito não possui reembolso (`refunded_amount_cents` permanece `0`; cancelamento tratado na Fase 4).
+- Pagamento gratuito não possui cobrança na Stripe; o endpoint Admin `POST /payments/:id/refund` aplica estorno lógico (`status = 'refunded'`, `refunded_amount_cents = 0`) para liberar agenda e devolver o uso do cupom ao estoque.
 - O desconto aplicado é limitado a `original_amount_cents` antes de calcular `final_amount_cents`.
 
 ---

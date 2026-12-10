@@ -19,9 +19,9 @@ HTTP (app.ts: webhook com express.raw ANTES do express.json global → routes + 
 - A rota `POST /payments/webhook` **deve** ser registrada **antes** do `app.use(express.json({ limit: "100kb" }))` global, usando `express.raw({ type: "application/json", limit: "100kb" })` para preservar o `Buffer` original exigido pelo `stripe-signature`.
 
 ### Contrato de `PaymentProvider` (`src/providers/payment.provider.ts`)
-- `createCheckoutSession(input)` → recebe `paymentId` (enviado à Stripe como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id`), `serviceName`, `amountCents`, `expiresAtUnix`, `successUrl`, `cancelUrl`, `customerEmail?`, e retorna `{ sessionId, checkoutUrl }`.
+- `createCheckoutSession(input)` → recebe `paymentId` (enviado à Stripe como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id`), `items: Array<{ name: string; unitPriceCents: number }>` (ou valor final consolidado com desconto), `finalAmountCents`, `expiresAtUnix`, `successUrl`, `cancelUrl`, `customerEmail`, `enableInstallments`, e retorna `{ sessionId, checkoutUrl }`. Respeita as flags de meios de pagamento configuradas (`enableCard`, `enablePix`).
 - `constructWebhookEvent(rawBody, signature)` → valida `stripe-signature` contra `STRIPE_WEBHOOK_SECRET` e devolve uma **union discriminada** normalizada (`NormalizedWebhookEvent`) sem vazar tipos da SDK da Stripe.
-- *(Condicional ao Bloco 5)* `refundPayment(paymentIntentId, amountCents?)` → apenas solicita o reembolso à Stripe (responde `202` no controller); **não** altera `payments.status` localmente — o webhook `charge.refunded` segue como fonte única de verdade.
+- `refundPayment(paymentIntentId)` → solicita reembolso total à Stripe (controller responde **`202 Accepted`** para `is_free = 0`); **não** altera `payments.status` localmente — o webhook `charge.refunded` segue como fonte única de verdade. (Para `is_free = 1`, o `PaymentService` executa estorno lógico direto no banco e responde **`200 OK`** sem chamar o provider.)
 - **Erros tipados do provider (`PaymentProviderError`):** traduz erros externos da Stripe dentro do `StripePaymentProvider` usando `kind: "unavailable" | "invalid_request" | "invalid_signature"`, evitando que o `PaymentService` importe ou faça `instanceof` em classes da SDK da Stripe.
 
 ### Tipo Normalizado do Webhook (`NormalizedWebhookEvent`)
@@ -147,6 +147,11 @@ Rodados com **`node:test` + SQLite `:memory:` + `FakePaymentProvider`** (sem int
 23. `amount_refunded > final_amount_cents` limita ao total e marca `needs_review = 1` (`refund_exceeds_amount`).
 24. Mismatch de valor/moeda e pagamento tardio (`expired | failed → paid`, limpando `failure_reason`) marcam `needs_review = 1` preservando o primeiro `review_reason` (`COALESCE`).
 25. `expireStalePayments(nowIso)` expira apenas `pending` não gratuitos vencidos, com relógio injetado.
+
+### Múltiplos Serviços, LGPD & Reembolso Admin
+26. Múltiplos serviços (`serviceIds: ["corte", "manutencao"]`) salvam snapshots em `payment_items`, somam `original_amount_cents` corretamente e rejeitam array vazio, IDs duplicados ou qualquer serviço inexistente/inativo (`400`/`404`).
+27. `GET /payments/:id` devolve resumo + `items` sem expor PII (`customerEmail` e `customerPhone` ausentes na resposta pública).
+28. `POST /payments/:id/refund` exige auth Admin (`401` sem/com chave inválida), chama `refundPayment` e retorna **`202`** para `is_free = 0` (`paid`), aplica estorno lógico (`200` → `refunded`) para `is_free = 1` (`paid`) e retorna **`409`** para status não reembolsável.
 
 ---
 

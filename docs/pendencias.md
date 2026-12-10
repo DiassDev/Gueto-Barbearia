@@ -126,21 +126,20 @@ Status dos itens que fecham a Spec [`docs/backend/specs/01-payment-gateway/`](./
 - **Decisão fechada:** **Stripe Checkout** (página hospedada oficial) + URLs padrão da Spec (`/agendamento/sucesso?payment_id=...` e `/agendamento/cancelado`), aprovados por Pedro Dias (`DiassDev`).
 
 ### 6. Meios de Pagamento, Parcelamento e Expiração
-- **Status:** `Quase fechado — aguardando definição de parcelamento` (Bloco 2 da Fase 2.1)
-- **Já decidido:**
-  - Aceitar **Pix + Cartão de Crédito** em `BRL` (mínimo R\$ 0,50).
-  - **Cartão de Crédito configurável/desativável** por flag/env caso PH considere as taxas da Stripe altas.
-  - Expiração padrão técnica da Spec: **30 minutos** (`expires_at`, mínimo permitido pela Stripe — não houve objeção na call; confirmar se mantém).
-- **Único ponto pendente:** **parcelamento no cartão** (PH quer avaliar acima de R\$ 100 com taxa / configurável por produto — confirmar se o lançamento de 15/12 sai **somente à vista**).
+- **Status:** `Decidido — Spec Bloco 2 fechada` (09/12/2026)
+- **Decisão fechada:**
+  - **Pix + Cartão de Crédito** em `BRL` (mínimo R\$ 0,50), ambos controláveis por env (`STRIPE_ENABLE_CARD=true`, `STRIPE_ENABLE_PIX=true`).
+  - **Parcelamento:** já suportado programaticamente via `STRIPE_ENABLE_INSTALLMENTS=false` + `STRIPE_INSTALLMENTS_MIN_AMOUNT_CENTS=10000` (R\$ 100) usando `payment_method_options.card.installments.enabled` — basta ligar a flag quando PH validar as taxas da Stripe Brasil, sem bloquear a Fase 2.2.
+  - Expiração padrão: **30 minutos** (`expires_at`).
 
 ### 7. Dados do Cliente, Carrinho (1 vs múltiplos serviços), Idempotência & LGPD
-- **Status:** `Quase fechado — aguardando decisão final de serviceIds[] vs. combos` (Bloco 3 da Fase 2.1)
-- **Já decidido:**
-  - **Dados obrigatórios no checkout:** `customerName`, `customerEmail` e **`customerPhone` (WhatsApp)** obrigatórios.
-  - **Idempotência:** header HTTP `Idempotency-Key` (padrão Stripe) + `request_hash` no backend para impedir cobrança dupla em duplo clique.
-  - **LGPD:** `GET /payments/:id` (rota pública de retorno) devolve apenas dados mínimos de confirmação (`id`, `status`, `finalAmountCents`, `isFree`, serviços e `paidAt`), sem expor e-mail/telefone/PII; CPF do Pix e cartão ficam exclusivamente na página hospedada da Stripe.
-  - **Endereço de domicílio:** fora do fluxo obrigatório do site (atendimento é ~90% fixo na casa do PH; domicílio negociado via WhatsApp).
-- **Único ponto pendente:** confirmar **`serviceIds: string[]` + tabela `payment_items`** *(recomendação técnica forte para o catálogo de 18 serviços combináveis)* vs. `serviceId` único + combos manuais.
+- **Status:** `Decidido — Spec Bloco 3 fechada` (09/12/2026)
+- **Decisão fechada:**
+  - **Múltiplos serviços normalizados:** `serviceIds: string[]` (1..10 únicos) + tabela filha **`payment_items`** (3ª FN com snapshots de nome, preço e duração).
+  - **Dados obrigatórios no checkout:** `customerName`, `customerEmail` e **`customerPhone` (WhatsApp)**.
+  - **Idempotência:** header HTTP `Idempotency-Key` (padrão Stripe) + `request_hash` canônico no backend.
+  - **LGPD:** `GET /payments/:id` devolve apenas dados mínimos de confirmação + `items` (sem PII); CPF do Pix e cartão ficam exclusivamente na página hospedada da Stripe.
+  - **Endereço de domicílio:** fora do fluxo obrigatório do site (~90% fixo na casa do PH; domicílio via WhatsApp).
 
 ### 8. Reembolso pelo Sistema (`POST /payments/:id/refund`) & Conta Stripe
 - **Status:** `Decidido — Spec Bloco 5 fechada` (09/12/2026)
