@@ -6,6 +6,7 @@
 > 1. Nada provisório pode ficar escondido só no código ou em histórico de chat.
 > 2. No código (`backend/`), todo trecho provisório deve carregar a marcação `// TODO(fase-X): ...` e ter uma entrada correspondente aqui.
 > 3. Quando um item for resolvido e validado, atualizar seu status para `Resolvido` (ou movê-lo para o histórico no rodapé) e remover o `TODO` do código.
+> 4. Ideias e evoluções **pós-MVP** (fora do lançamento de 15/12/2026) ficam registradas em [`docs/incubadora.md`](./incubadora.md).
 
 ---
 
