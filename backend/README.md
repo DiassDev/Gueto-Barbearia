@@ -18,11 +18,17 @@ API responsável pelo catálogo oficial de serviços, gateway de pagamento (Stri
 ```bash
 cd backend
 npm install
-cp .env.example .env   # opcional: todos os valores já têm padrão seguro para dev local
+cp .env.example .env   # obrigatório a partir da Fase 2
 npm run dev
 ```
 
 O servidor sobe em `http://localhost:3333` (configurável via `PORT` no `.env`).
+
+### Variáveis de ambiente
+- **Obrigatórias no boot:** `STRIPE_SECRET_KEY` (`sk_test_...` / `sk_live_...`) e `STRIPE_WEBHOOK_SECRET` (`whsec_...`). Sem elas, o servidor **não sobe** (`loadEnv()` em `src/config/env.ts` falha com mensagem clara).
+- **Stripe CLI local:** `stripe listen --forward-to http://localhost:3333/payments/webhook` gera um `whsec_` **próprio**, diferente do segredo do Dashboard.
+- **`ADMIN_API_KEY`:** opcional; vazia mantém `POST /payments/:id/refund` desativado (`503`).
+- Tabela completa e validações: seção 5 de [`bloco-08-http-contracts-env.md`](../docs/backend/specs/01-payment-gateway/bloco-08-http-contracts-env.md) e comentários em [`.env.example`](./.env.example).
 
 ### Scripts úteis
 - `npm run dev` — inicia o servidor com reload automático (`node --watch`).
@@ -43,10 +49,10 @@ O servidor sobe em `http://localhost:3333` (configurável via `PORT` no `.env`).
 
 ## Nota de Integração para o Frontend
 
-1. **Fonte única de verdade para preços (Segurança):**
-   - Os 6 serviços atualmente presentes em `frontend/src/data/servicesData.ts` também são populados no banco do backend.
-   - Isso é **intencional e obrigatório por segurança**: na hora do pagamento (Stripe), o backend **nunca** confia no preço enviado pelo navegador — ele recebe apenas o `serviceId` e consulta o preço oficial no banco.
-   - Nada quebra no frontend agora. Quando começarmos a integrar, o frontend poderá consumir `GET /services` diretamente e remover os preços hardcoded.
+1. **Fonte única de verdade para preços (Segurança & Catálogo Dinâmico):**
+   - O seed inicial do backend popula dados de exemplo para desenvolvimento local; em produção, o catálogo de serviços, preços e durações é gerenciado dinamicamente pelo painel Admin (`ADR-05`).
+   - Por segurança, na hora do pagamento (Stripe), o backend **nunca** confia no preço enviado pelo navegador — ele recebe apenas o array `serviceIds` (`POST /payments/checkout`) e consulta os preços oficiais no banco (`payment_items` grava o snapshot de cada item).
+   - Na integração, o frontend passará a consumir `GET /services` diretamente e removerá a lista estática em `frontend/src/data/servicesData.ts`.
 2. **Normalização do ID de "Tranças":**
    - Na API, o identificador/slug de **Tranças** foi normalizado para **`trancas`** (sem cedilha, padrão ASCII seguro para URLs, JSON e metadados da Stripe), em vez de `tranças`.
 3. **Valores em centavos:**

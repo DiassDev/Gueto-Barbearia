@@ -24,7 +24,7 @@ Estabelecer o alicerce mínimo, limpo e testável da API do **Gueto Barbearia** 
 - Bateria de testes automatizados (`node:test` + `node:assert`) validando todos os critérios de aceite abaixo.
 
 ### Fora do escopo (fases futuras)
-- Integração com Stripe (Fase 2 — `01-payment-gateway.md`).
+- Integração com Stripe (Fase 2 — [`01-payment-gateway/`](./01-payment-gateway/README.md)).
 - Motor de Cupons / Influencers (Fase 3 — `02-coupons.md`).
 - Motor de Agendamento (Fase 4 — `03-booking-engine.md`).
 - Autenticação / painel administrativo.
