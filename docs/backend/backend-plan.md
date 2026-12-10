@@ -51,6 +51,7 @@ docs/
 │   └── trello.md                 # Processo do quadro Trello (compartilhado com frontend)
 └── backend/
     ├── backend-plan.md           # Este documento (visão geral, stack, fases e decisões)
+    ├── deploy-checklist.md       # Checklist de Go-Live / Deploy em Produção (Stripe, .env, HTTPS, smoke test)
     └── specs/
         ├── 00-backend-base.md    # Spec da base do backend (concluída)
         ├── 01-payment-gateway/   # Spec da Gateway Stripe dividida em 8 blocos atômicos (aprovada)
