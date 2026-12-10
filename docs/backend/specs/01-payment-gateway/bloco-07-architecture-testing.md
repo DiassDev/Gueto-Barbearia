@@ -153,10 +153,9 @@ Rodados com **`node:test` + SQLite `:memory:` + `FakePaymentProvider`** (sem int
 
 ## 3. Checklist Manual com Stripe CLI (antes do PR da Fase 2)
 
-- [ ] Conferir no Dashboard da Stripe (conta sandbox) que **Cartão** e **Pix** estão ativados em *Payment Method Settings* (requisito do `allowed_payment_method_types` na API `2026-11-18.endive`).
-- [ ] Subir servidor local e conectar `stripe listen --forward-to http://localhost:3333/payments/webhook` *(nota: o `.env.example` deve alertar que o `stripe listen` gera um `whsec_` local próprio, diferente do segredo do painel)*.
-- [ ] Completar pagamento real em Modo Teste (Cartão).
-- [ ] Disparar eventos assíncronos (simulando Pix):
-  - `stripe trigger checkout.session.async_payment_succeeded`
-  - `stripe trigger checkout.session.async_payment_failed`
-- [ ] Disparar expiração e reembolso (`checkout.session.expired` e `charge.refunded`).
+- [x] Conferir no Dashboard da Stripe (conta sandbox) que **Cartão** e **Pix** estão ativados em *Payment Method Settings* (requisito do `allowed_payment_method_types` na API `2026-11-18.endive`).
+- [x] Subir servidor local e conectar `stripe listen --all-snapshot --forward-to http://127.0.0.1:<PORT>/payments/webhook` *(nota: o `.env.example` alerta que o `stripe listen` gera um `whsec_` local próprio, diferente do segredo do painel)*.
+- [x] Completar pagamento real em Modo Teste (Cartão — `pending → paid` via webhook assinado `checkout.session.completed`).
+- [x] Disparar eventos assíncronos (simulando Pix):
+  - `stripe trigger checkout.session.async_payment_failed` → `200 OK` *(obs.: fixture `async_payment_succeeded` da Stripe CLI exige `sepa_debit`, indisponível em conta BR/BRL; coberto integralmente em `payments.test.ts` CA-13/CA-24)*.
+- [x] Disparar expiração e reembolso (`checkout.session.expired` + `charge.refunded` via `stripe trigger` e reembolso real `POST /payments/:id/refund` → `202 Accepted` → webhook `charge.refunded` → `refunded`).

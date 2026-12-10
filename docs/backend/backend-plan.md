@@ -136,7 +136,7 @@ Sem TDD rígido e sem acumular dívida técnica pro final: cada fase entrega seu
 
 - [x] **Fase 0 — Higiene do Repo & Docs Base:** criar `.gitignore` na raiz, abrir branch `feat/backend-setup` e versionar `docs/`.
 - [x] **Fase 1 — Base do Backend:** inicializar `backend/` (Node + TS + Express + SQLite + seed dos 6 serviços + `GET /health` + `GET /services` + testes com `node:test`).
-- [ ] **Fase 2 — Gateway de Pagamento (Stripe):**
+- [x] **Fase 2 — Gateway de Pagamento (Stripe):**
   - [x] **2.1 Spec:** escrever e aprovar `docs/backend/specs/01-payment-gateway/` (todos os 8 blocos atômicos fechados e auditados).
     - [x] **Bloco 1 — Modelo de Checkout:** [`bloco-01-checkout-model.md`](./specs/01-payment-gateway/bloco-01-checkout-model.md) *(aprovado — Stripe Checkout hospedado + URLs padrão)*.
     - [x] **Bloco 2 — Meios de Pagamento:** [`bloco-02-payment-methods.md`](./specs/01-payment-gateway/bloco-02-payment-methods.md) *(aprovado — Pix + Cartão configurável, parcelamento via env >= R\$ 100 e 30 min)*.
@@ -147,7 +147,7 @@ Sem TDD rígido e sem acumular dívida técnica pro final: cada fase entrega seu
     - [x] **Bloco 7 — Arquitetura & Spec-Driven Testing:** [`bloco-07-architecture-testing.md`](./specs/01-payment-gateway/bloco-07-architecture-testing.md) *(aprovado — `PaymentProvider` tipado, `PaymentRepository` síncrono, 28 casos de teste + Stripe CLI)*.
     - [x] **Bloco 8 — Contratos HTTP Canônicos, Desconto & `.env`:** [`bloco-08-http-contracts-env.md`](./specs/01-payment-gateway/bloco-08-http-contracts-env.md) *(aprovado — payloads JSON exatos, matriz de replay dos 6 status, `line_items[]`, `DiscountResolver` e tabela `.env`)*.
   - [x] **2.2 Implementação:** `POST /payments/checkout`, `POST /payments/webhook` (assinatura `stripe-signature` + `express.raw` + idempotência), `GET /payments/:id` e `POST /payments/:id/refund`.
-  - [ ] **2.3 Testes:** bateria automatizada (`node:test` — 28 critérios do Bloco 7 concluídos) + validação ponta a ponta manual com **Stripe CLI** *(pendente antes do PR)*.
+  - [x] **2.3 Testes:** bateria automatizada (`node:test` — 125/125 testes, 28 critérios do Bloco 7) + validação ponta a ponta real com **Stripe CLI** (checkout, pagamento cartão, webhooks assinados e reembolso).
 - [ ] **Fase 3 — Motor de Cupons (Influencers & Indicação):** Spec (`02-coupons.md`) → implementação (somente percentual, restrições por serviço/dia/1ª visita/indicação, retorno ao estoque em reembolso, estrutura futura de comissão) → testes (`node:test`).
 - [ ] **Fase 4 — Motor de Agendamento (Orientado a Serviços):** Spec (`03-booking-engine.md`) → implementação (CRUD Admin de `services` + `store_settings`, janelas abertas no Admin fatiadas pela duração dinâmica dos serviços cadastrados, trava temporária no checkout, confirmação via webhook, cancelamento >= 3 dias com snapshot e notificação por e-mail) → testes (`node:test`).
 
