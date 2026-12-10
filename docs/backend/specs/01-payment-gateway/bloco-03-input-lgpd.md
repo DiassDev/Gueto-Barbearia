@@ -14,7 +14,7 @@
 2. **Dados obrigatórios do cliente no checkout (`POST /payments/checkout`):**
    - `customerName` (string não vazia, trim, 2–120 chars)
    - `customerEmail` (e-mail válido — recibo Stripe e notificações de lançamento)
-   - `customerPhone` (WhatsApp/telefone obrigatório, 10–20 chars normalizáveis — contato operacional e futura integração WhatsApp)
+   - `customerPhone` (WhatsApp/telefone obrigatório, 10–15 dígitos normalizáveis — contato operacional e futura integração WhatsApp)
    - `couponCode` *(opcional — preparado no contrato; validação de cupom entra na Fase 3)*
 3. **Cupom de 100% (`is_free = 1`, Caminho A):**
    - Confirmado pelo PH: quando `final_amount_cents === 0`, o backend cria pagamento gratuito (`status = 'paid'`, `is_free = 1`) atomicamente junto com `payment_items`, sem chamar a Stripe.

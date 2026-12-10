@@ -75,6 +75,7 @@ Quando `INSERT OR IGNORE` retorna `changes === 0` e relê o registro existente p
   "discountCents": 0,
   "finalAmountCents": 5500,
   "checkoutUrl": "https://checkout.stripe.com/c/pay/cs_test_...",
+  "paidAt": null,
   "expiresAt": "2026-12-10T01:00:00.000Z",
   "items": [
     {

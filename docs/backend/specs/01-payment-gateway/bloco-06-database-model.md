@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS payments (
   review_reason TEXT
     CHECK (review_reason IS NULL OR review_reason IN
       ('amount_mismatch',
+       'missing_payment_intent',
        'late_payment_after_terminal_state',
        'duplicate_booking_payment',
        'free_payment_received_webhook',
