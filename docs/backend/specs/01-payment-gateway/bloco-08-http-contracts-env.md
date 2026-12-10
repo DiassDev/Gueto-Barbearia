@@ -166,7 +166,7 @@ Quando `INSERT OR IGNORE` retorna `changes === 0` e relê o registro existente p
     { "paymentId": "...", "status": "paid", "refundRequested": true }
     ```
     *(Status definitivo muda para `refunded` apenas via webhook `charge.refunded`.)*
-  - Em `PaymentProviderError`: `"unavailable"` → **`502 Bad Gateway`**; `"invalid_request"` → loga **`[ALERT]`** e **`500 Internal Server Error`**.
+  - Em `PaymentProviderError`: `"already_refunded"` → **`409 Conflict`**; `"unavailable"` → **`502 Bad Gateway`**; `"invalid_request"` → loga **`[ALERT]`** e **`500 Internal Server Error`**.
 
 ---
 

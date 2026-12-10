@@ -23,7 +23,7 @@ HTTP (app.ts: webhook com express.raw ANTES do express.json global → routes + 
 - `createCheckoutSession(input)` → recebe `paymentId` (enviado à Stripe como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id`), `items: Array<{ name: string; unitPriceCents: number }>`, `discountCents`, `finalAmountCents`, `expiresAtUnix`, `successUrl`, `cancelUrl`, `customerEmail`, `enableInstallments`, e retorna `{ sessionId, checkoutUrl }`. Regra de `line_items[]` com desconto e flags `enableCard`/`enablePix` definidas em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md).
 - `constructWebhookEvent(rawBody, signature)` → valida `stripe-signature` contra `STRIPE_WEBHOOK_SECRET` e devolve uma **union discriminada** normalizada (`NormalizedWebhookEvent`) sem vazar tipos da SDK da Stripe.
 - `refundPayment(paymentIntentId, idempotencyKey)` → solicita reembolso total à Stripe enviando `idempotencyKey` (`refund:${payment.id}`) contra duplo clique (controller responde **`202 Accepted`** para `is_free = 0`); **não** altera `payments.status` localmente — o webhook `charge.refunded` segue como fonte única de verdade. (Para `is_free = 1`, o `PaymentService` executa estorno lógico direto no banco e responde **`200 OK`** sem chamar o provider.)
-- **Erros tipados do provider (`PaymentProviderError`):** traduz erros externos da Stripe dentro do `StripePaymentProvider` usando `kind: "unavailable" | "invalid_request" | "invalid_signature"`, evitando que o `PaymentService` importe ou faça `instanceof` em classes da SDK da Stripe.
+- **Erros tipados do provider (`PaymentProviderError`):** traduz erros externos da Stripe dentro do `StripePaymentProvider` usando `kind: "unavailable" | "invalid_request" | "invalid_signature" | "already_refunded"`, evitando que o `PaymentService` importe ou faça `instanceof` em classes da SDK da Stripe.
 
 ### Tipo Normalizado do Webhook (`NormalizedWebhookEvent`)
 Todo evento retorna `eventId`, `livemode` e `created`:
@@ -89,9 +89,9 @@ export type NormalizedWebhookEvent =
 1. Valida entrada (`serviceIds`, `customerName`, `customerEmail`, `customerPhone`, `couponCode` e header `Idempotency-Key`). Se `Idempotency-Key` estiver presente, calcula `request_hash`; se ausente, ambos permanecem `null`.
 2. Busca os serviços oficiais ativos em `ServiceRepository.findByIds(serviceIds)`, soma `original_amount_cents`, resolve desconto via `DiscountResolver` injetável (default `0` na Fase 2.2) e garante a constante **`STRIPE_MIN_AMOUNT_CENTS`** (`50` centavos em BRL):
    - `0 < final < STRIPE_MIN_AMOUNT_CENTS` → retorna **`422 Unprocessable Entity`**.
-3. **Inserção idempotente atômica (evita corrida no `UNIQUE`):**
-   - `final === 0` → delega para método privado `createFreePayment(...)` (`INSERT OR IGNORE` com `is_free = 1`, `status = 'paid'`, `paid_at = nowIso` + `payment_items` na mesma transação).
-   - `final >= STRIPE_MIN_AMOUNT_CENTS` → tenta `INSERT OR IGNORE` com `status = 'pending'`, `expires_at` = +`CHECKOUT_EXPIRATION_MINUTES`, `idempotency_key` e `request_hash` + `payment_items` na mesma transação.
+3. **Inserção idempotente atômica (evita corrida no `UNIQUE` sem mascarar `CHECK`):**
+   - `final === 0` → delega para método privado `createFreePayment(...)` (`INSERT ... ON CONFLICT(idempotency_key) DO NOTHING` com `is_free = 1`, `status = 'paid'`, `paid_at = nowIso` + `payment_items` na mesma transação).
+   - `final >= STRIPE_MIN_AMOUNT_CENTS` → tenta `INSERT ... ON CONFLICT(idempotency_key) DO NOTHING` com `status = 'pending'`, `expires_at` = +`CHECKOUT_EXPIRATION_MINUTES`, `idempotency_key` e `request_hash` + `payment_items` na mesma transação.
    - Se `changes === 0` (conflito na `idempotency_key`): relê o registro existente e aplica a **matriz completa dos 6 estados** definida em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md#matriz-completa-de-replay-de-idempotency-key-todos-os-6-status--fonte-única).
 4. Quando o registro `pending` é novo: chama `PaymentProvider.createCheckoutSession` passando `payment.id` como `Idempotency-Key` na Stripe → atualiza `stripe_session_id` e `checkout_url`.
 5. **Falha na criação da sessão na Stripe:** grava `status = 'failed'` com `failure_reason = 'stripe_session_creation_failed'` e mapeia `PaymentProviderError.kind`:
@@ -137,8 +137,8 @@ Rodados com **`node:test` + SQLite `:memory:` + `FakePaymentProvider`** (sem int
 19. Evento desconhecido retorna `200` (`outcome = 'ignored'`, `payment_id = null`) sem efeito em `payments`.
 20. Evento recebido para pagamento `is_free = 1` grava `ignored`, marca `needs_review = 1` com `review_reason = 'free_payment_received_webhook'` e retorna `200`.
 21. `charge.refunded` chegando antes de `paid`:
-    - `status === 'pending' AND needs_review === 0` ou `status IN ('expired', 'failed') AND stripe_payment_intent_id IS NULL` → rollback sem gravar evento e retorna **`500`** (`retry`).
-    - `status === 'pending' AND needs_review === 1` → grava `ignored` e retorna **`200`** (sem loop infinito).
+    - `needs_review === 0` e (`status === 'pending'` ou `status IN ('expired', 'failed') AND stripe_payment_intent_id IS NULL`) → rollback sem gravar evento e retorna **`500`** (`retry`).
+    - `needs_review === 1` em `pending`, `expired` ou `failed` → grava `ignored` e retorna **`200`** (sem loop infinito).
 22. Reembolso parcial → parcial (fora de ordem) → total: atualiza `refunded_amount_cents` monotonicamente (`MAX`) e transita `paid → partially_refunded → refunded`.
 23. `amount_refunded > final_amount_cents` limita ao total e marca `needs_review = 1` (`refund_exceeds_amount`).
 24. Mismatch de valor/moeda e pagamento tardio (`expired | failed → paid`, limpando `failure_reason`) marcam `needs_review = 1` preservando o primeiro `review_reason` (`COALESCE`).
@@ -153,6 +153,7 @@ Rodados com **`node:test` + SQLite `:memory:` + `FakePaymentProvider`** (sem int
 
 ## 3. Checklist Manual com Stripe CLI (antes do PR da Fase 2)
 
+- [ ] Conferir no Dashboard da Stripe (conta sandbox) que **Cartão** e **Pix** estão ativados em *Payment Method Settings* (requisito do `allowed_payment_method_types` na API `2026-11-18.endive`).
 - [ ] Subir servidor local e conectar `stripe listen --forward-to http://localhost:3333/payments/webhook` *(nota: o `.env.example` deve alertar que o `stripe listen` gera um `whsec_` local próprio, diferente do segredo do painel)*.
 - [ ] Completar pagamento real em Modo Teste (Cartão).
 - [ ] Disparar eventos assíncronos (simulando Pix):

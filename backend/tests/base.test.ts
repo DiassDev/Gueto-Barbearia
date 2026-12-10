@@ -182,6 +182,9 @@ describe("Spec 00 — Base do Backend", () => {
         findById() {
           return null;
         },
+        findActiveByIds() {
+          return [];
+        },
       },
     });
 
@@ -204,6 +207,32 @@ describe("Spec 00 — Base do Backend", () => {
     assert.strictEqual(found.active, true);
 
     assert.strictEqual(repo.findById("nao-existe"), null);
+  });
+
+  it("Repositório: findActiveByIds retorna apenas serviços ativos existentes e [] para array vazio", () => {
+    const tempDb = createDatabase(":memory:");
+    try {
+      tempDb.exec("UPDATE services SET active = 0 WHERE id = 'braids'");
+      const repo = createServiceRepository(tempDb);
+
+      assert.deepEqual(repo.findActiveByIds([]), []);
+
+      const found = repo.findActiveByIds([
+        "manutencao",
+        "corte",
+        "manutencao",
+        "braids",
+        "nao-existe",
+      ]);
+      assert.ok(Array.isArray(found));
+      assert.deepEqual(
+        found.map((s) => s.id),
+        ["manutencao", "corte"]
+      );
+      assert.ok(found.every((s) => s.active === true));
+    } finally {
+      tempDb.close();
+    }
   });
 
   it("Caso de borda: banco rejeita price_cents ou duration_minutes <= 0", () => {

@@ -129,6 +129,7 @@ export function initializeSchema(db: DatabaseSync): void {
       ),
       CHECK (failure_reason IS NULL OR status = 'failed'),
       CHECK (needs_review = 0 OR review_reason IS NOT NULL),
+      CHECK (is_free = 1 OR expires_at IS NOT NULL),
       CHECK (
         (idempotency_key IS NULL AND request_hash IS NULL)
         OR

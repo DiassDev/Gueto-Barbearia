@@ -201,6 +201,7 @@ describe("Schema SQLite — Fase 2 (Bloco 6)", () => {
       ["review_reason fora da lista", { needs_review: 1, review_reason: "whatever" }],
       ["needs_review fora de 0/1", { needs_review: 2, review_reason: "amount_mismatch" }],
       ["is_free = 0 com final_amount_cents = 0", { discount_cents: 5000, final_amount_cents: 0 }],
+      ["is_free = 0 sem expires_at", { expires_at: null }],
     ];
 
     for (const [label, overrides] of violations) {

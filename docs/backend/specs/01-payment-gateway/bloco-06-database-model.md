@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS payments (
   -- failure_reason só existe em pagamento failed; needs_review exige motivo; idempotency_key e request_hash andam sempre juntos
   CHECK (failure_reason IS NULL OR status = 'failed'),
   CHECK (needs_review = 0 OR review_reason IS NOT NULL),
+  CHECK (is_free = 1 OR expires_at IS NOT NULL),
   CHECK (
     (idempotency_key IS NULL AND request_hash IS NULL)
     OR
@@ -113,7 +114,7 @@ CREATE INDEX IF NOT EXISTS idx_payment_items_service_id ON payment_items(service
 - **Snapshot de totais:** `original_amount_cents` (= soma dos `unit_price_cents`), `discount_cents` e `final_amount_cents` são gravados na criação e nunca recalculados a partir de `services`.
 - **UUID antes da Stripe:** o registro `pending` nasce antes de `stripe.checkout.sessions.create`, enviando `payment.id` como `Idempotency-Key` da SDK, em `metadata.payment_id` da Session e em `payment_intent_data.metadata.payment_id` para reconciliação caso ocorra queda ou `charge.refunded` chegue antes do `completed`.
 - **Falha antes da Stripe:** se a chamada à Stripe falhar, o pagamento vai para `failed` com `failure_reason = 'stripe_session_creation_failed'` (transição local, sem webhook).
-- **Idempotência de criação:** quando `Idempotency-Key` está ausente, `idempotency_key` e `request_hash` são ambos `NULL`. Quando presente e `INSERT OR IGNORE` retorna `changes === 0`, relê o registro pela `idempotency_key` e aplica a **matriz completa dos 6 estados** definida em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md#matriz-completa-de-replay-de-idempotency-key-todos-os-6-status--fonte-única) (`422` em `request_hash` divergente, `409` em `pending` sem `checkout_url` ou já `refunded`/`partially_refunded`, `502` em `failed`, `410` em `expired`, `200` em `pending` com `checkout_url` ou `paid`).
+- **Idempotência de criação:** quando `Idempotency-Key` está ausente, `idempotency_key` e `request_hash` são ambos `NULL`. Quando presente e `INSERT ... ON CONFLICT(idempotency_key) DO NOTHING` retorna `changes === 0` (sem silenciar violações de `CHECK`/`NOT NULL`), relê o registro pela `idempotency_key` e aplica a **matriz completa dos 6 estados** definida em [`bloco-08-http-contracts-env.md`](./bloco-08-http-contracts-env.md#matriz-completa-de-replay-de-idempotency-key-todos-os-6-status--fonte-única) (`422` em `request_hash` divergente, `409` em `pending` sem `checkout_url` ou já `refunded`/`partially_refunded`, `502` em `failed`, `410` em `expired`, `200` em `pending` com `checkout_url` ou `paid`).
 - **Limites da Stripe:**
   - `expires_at`: constante nomeada `CHECKOUT_EXPIRATION_MINUTES = 30` (dentro da faixa Stripe 30 min–24 h).
   - Mínimo em `BRL`: constante `STRIPE_MIN_AMOUNT_CENTS = 50` (R\$ 0,50 para Cartão/Pix), validada no `PaymentService` (não como `CHECK` no banco).
@@ -140,14 +141,14 @@ CREATE INDEX IF NOT EXISTS idx_webhook_events_payment_id ON webhook_events(payme
 
 ## 4. Contrato do Repositório: `applyWebhookTransition(...)`
 
-Executa uma única transação atômica: `BEGIN IMMEDIATE` → `INSERT OR IGNORE INTO webhook_events` (se `changes === 0`, faz `COMMIT` e retorna `duplicate` imediatamente) → busca/valida pagamento e executa `UPDATE payments ... WHERE id = ? AND status IN (...)` → `COMMIT` (`ROLLBACK` desfaz tudo — inclusive o `INSERT` em `webhook_events` — em `retry` ou qualquer erro).
+Executa uma única transação atômica: `BEGIN IMMEDIATE` → `INSERT INTO webhook_events ... ON CONFLICT(stripe_event_id) DO NOTHING` (se `changes === 0`, faz `COMMIT` e retorna `duplicate` imediatamente) → busca/valida pagamento e executa `UPDATE payments ... WHERE id = ? AND status IN (...)` → `COMMIT` (`ROLLBACK` desfaz tudo — inclusive o `INSERT` em `webhook_events` — em `retry` ou qualquer erro). Retorna `{ outcome, paymentId, alert? }`, deixando o log `[ALERT]` desacoplado no `PaymentService`.
 
 | Resultado | Quando acontece | Transação | Resposta HTTP |
 |---|---|---|---|
 | `applied` | Transição válida aplicada | `COMMIT` | `200` |
-| `duplicate` | `changes === 0` no `INSERT OR IGNORE` (reentrega ou corrida) | `COMMIT` sem alterações | `200` |
-| `ignored` | Transição inválida, pagamento não encontrado, mismatch de valor/moeda, evento em pagamento gratuito ou `charge.refunded` em `pending` com `needs_review = 1` | `COMMIT` (`outcome = 'ignored'`, log/alerta + `needs_review` quando aplicável) | `200` |
-| `retry` | `charge.refunded` chegou com `(status = 'pending' AND needs_review = 0)` ou `(status IN ('expired', 'failed') AND stripe_payment_intent_id IS NULL)` | `ROLLBACK` (não grava evento) | `500` (Stripe retenta) |
+| `duplicate` | `changes === 0` no `ON CONFLICT(stripe_event_id) DO NOTHING` (reentrega ou corrida) | `COMMIT` sem alterações | `200` |
+| `ignored` | Transição inválida, pagamento não encontrado, mismatch de valor/moeda, evento em pagamento gratuito ou `charge.refunded` em `pending`/`expired`/`failed` com `needs_review = 1` | `COMMIT` (`outcome = 'ignored'`, log/alerta + `needs_review` quando aplicável) | `200` |
+| `retry` | `charge.refunded` chegou com `needs_review = 0` e (`status = 'pending'` ou `(status IN ('expired', 'failed') AND stripe_payment_intent_id IS NULL)`) | `ROLLBACK` (não grava evento) | `500` (Stripe retenta) |
 | *(erro inesperado)* | Falha de banco ou infraestrutura | `ROLLBACK` | `500` |
 
 ---
